@@ -419,36 +419,63 @@ class AttendanceController extends Controller
     public function history(Request $request): Response
     {
         $user = $request->user();
+        $now = Carbon::now('Asia/Makassar');
 
-        $attendances = Attendance::where('user_id', $user->id)
+        $userAttendances = Attendance::where('user_id', $user->id);
+        $totalHadir = (clone $userAttendances)->whereNotNull('time_in')->count();
+        $totalTepatWaktu = (clone $userAttendances)->where('status', 'like', '%Tepat waktu%')->count();
+        $totalTerlambat = (clone $userAttendances)->where('status', 'like', '%Terlambat%')->count();
+        $totalIzinSakit = (clone $userAttendances)->whereIn('status', ['Izin', 'Sakit'])->count();
+        $totalPoin = (int) (clone $userAttendances)->sum('points_earned');
+
+        $query = Attendance::where('user_id', $user->id)
             ->with('schedule')
             ->orderBy('date', 'desc')
-            ->get()
-            ->map(fn ($rec) => [
-                'id' => $rec->id,
-                'name' => $user->name,
-                'date' => $rec->date ? $rec->date->toDateString() : '',
-                'shift' => $rec->schedule?->shift_name ?? 'Shift 1',
-                'timeIn' => $rec->time_in ? substr($rec->time_in, 0, 5) : '-',
-                'timeOut' => $rec->time_out ? substr($rec->time_out, 0, 5) : '-',
-                'status' => $rec->status ?? '-',
-                'points' => (int) ($rec->points_earned ?? 0),
-                'penalty' => (float) ($rec->penalty_amount ?? 0),
-                'photo' => $rec->photo_in_url,
-                'photoOut' => $rec->photo_out_url,
-                'distance' => $rec->distance_in,
-                'distanceOut' => $rec->distance_out,
-                'lat' => (float) ($rec->lat_in ?? 0),
-                'lng' => (float) ($rec->long_in ?? 0),
-                'latOut' => (float) ($rec->lat_out ?? 0),
-                'lngOut' => (float) ($rec->long_out ?? 0),
-            ]);
+            ->orderBy('id', 'desc');
 
-        $totalHadir = $attendances->where('timeIn', '!=', '-')->count();
-        $totalTepatWaktu = $attendances->filter(fn ($a) => str_contains((string) ($a['status'] ?? ''), 'Tepat waktu'))->count();
-        $totalTerlambat = $attendances->filter(fn ($a) => str_contains((string) ($a['status'] ?? ''), 'Terlambat'))->count();
-        $totalIzinSakit = $attendances->filter(fn ($a) => in_array($a['status'] ?? '', ['Izin', 'Sakit']))->count();
-        $totalPoin = $attendances->sum('points');
+        $selectedStatus = $request->input('status', 'Semua status');
+        if ($selectedStatus && $selectedStatus !== 'Semua status') {
+            $query->where('status', 'like', '%'.$selectedStatus.'%');
+        }
+
+        $selectedPeriod = $request->input('period', 'Semua');
+        if ($selectedPeriod === '7 Hari Terakhir') {
+            $query->whereDate('date', '>=', $now->copy()->subDays(7)->toDateString());
+        } elseif ($selectedPeriod === '30 Hari Terakhir') {
+            $query->whereDate('date', '>=', $now->copy()->subDays(30)->toDateString());
+        } elseif ($selectedPeriod === 'Bulan Ini') {
+            $query->whereMonth('date', $now->month)->whereYear('date', $now->year);
+        }
+
+        $search = trim((string) $request->input('search', ''));
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('date', 'like', "%{$search}%")
+                    ->orWhere('status_note', 'like', "%{$search}%")
+                    ->orWhereHas('schedule', fn ($sq) => $sq->where('shift_name', 'like', "%{$search}%"));
+            });
+        }
+
+        $paginator = $query->paginate(6)->withQueryString();
+        $recordsData = $paginator->getCollection()->map(fn ($rec) => [
+            'id' => $rec->id,
+            'name' => $user->name,
+            'date' => $rec->date ? $rec->date->toDateString() : '',
+            'shift' => $rec->schedule?->shift_name ?? 'Shift 1',
+            'timeIn' => $rec->time_in ? substr($rec->time_in, 0, 5) : '-',
+            'timeOut' => $rec->time_out ? substr($rec->time_out, 0, 5) : '-',
+            'status' => $rec->status ?? '-',
+            'points' => (int) ($rec->points_earned ?? 0),
+            'penalty' => (float) ($rec->penalty_amount ?? 0),
+            'photo' => $rec->photo_in_url,
+            'photoOut' => $rec->photo_out_url,
+            'distance' => $rec->distance_in,
+            'distanceOut' => $rec->distance_out,
+            'lat' => (float) ($rec->lat_in ?? 0),
+            'lng' => (float) ($rec->long_in ?? 0),
+            'latOut' => (float) ($rec->lat_out ?? 0),
+            'lngOut' => (float) ($rec->long_out ?? 0),
+        ])->values();
 
         $factory = FactorySetting::current();
 
@@ -458,13 +485,26 @@ class AttendanceController extends Controller
                 'longitude' => (float) $factory->longitude,
                 'radius_meters' => (int) ($factory->radius_meters ?? 100),
             ],
-            'records' => $attendances,
+            'records' => [
+                'data' => $recordsData,
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'from' => $paginator->firstItem() ?? 0,
+                'to' => $paginator->lastItem() ?? 0,
+            ],
             'stats' => [
                 'totalHadir' => $totalHadir,
                 'totalTepatWaktu' => $totalTepatWaktu,
                 'totalTerlambat' => $totalTerlambat,
                 'totalIzinSakit' => $totalIzinSakit,
                 'totalPoin' => $totalPoin,
+            ],
+            'filters' => [
+                'search' => $search,
+                'period' => (string) $selectedPeriod,
+                'status' => (string) $selectedStatus,
             ],
         ]);
     }

@@ -4,19 +4,43 @@ import { ref, computed, watch } from 'vue';
 
 const props = defineProps({
     employees: Array,
-    records: Array,
+    records: {
+        type: Object,
+        default: () => ({ data: [], current_page: 1, last_page: 1, per_page: 6, total: 0, from: 0, to: 0 }),
+    },
+    stats: {
+        type: Object,
+        default: () => ({ hadir: 0, terlambat: 0, izinSakit: 0, alpa: 0 }),
+    },
+    filters: {
+        type: Object,
+        default: () => ({}),
+    },
+    checkDate: {
+        type: String,
+        default: '',
+    },
+    recordedUserIds: {
+        type: Array,
+        default: () => [],
+    },
     factory: { type: Object, default: () => null },
 });
 
 const currentEmployeesList = computed(() => props.employees || []);
-const allAttendanceRecords = computed(() => props.records || []);
+const paginatedRecords = computed(() => props.records?.data || []);
+const totalRecords = computed(() => props.records?.total ?? 0);
+const currentPage = computed(() => props.records?.current_page ?? 1);
+const totalPages = computed(() => props.records?.last_page ?? 1);
+const fromItem = computed(() => props.records?.from ?? 0);
+const toItem = computed(() => props.records?.to ?? 0);
 
-const searchQuery = ref('');
-const selectedDivision = ref('Semua divisi');
-const selectedShift = ref('Semua shift');
-const selectedPeriod = ref('Semua'); // 'Semua', 'Hari Ini', 'Kemarin', '7 Hari Terakhir', 'Bulan Ini', 'Kustom'
-const customStartDate = ref('');
-const customEndDate = ref('');
+const searchQuery = ref(props.filters?.search || '');
+const selectedDivision = ref(props.filters?.division || 'Semua divisi');
+const selectedShift = ref(props.filters?.shift || 'Semua shift');
+const selectedPeriod = ref(props.filters?.period || 'Semua');
+const customStartDate = ref(props.filters?.start_date || '');
+const customEndDate = ref(props.filters?.end_date || '');
 
 const divisions = ['Semua divisi', 'Produksi', 'Kasir', 'Supervisor', 'Driver'];
 const shiftsList = ['Semua shift', 'Shift 1', 'Shift 2', 'Shift 3'];
@@ -132,36 +156,58 @@ const form = ref({
     attachmentUrl: null,
 });
 
-// Revision 2: Only show employees who have NOT yet recorded attendance on form.date
-const availableEmployees = computed(() => {
-    const selectedDate = form.value.date;
-    const recordedKeys = new Set();
-    allAttendanceRecords.value.forEach(r => {
-        if (r.date === selectedDate) {
-            if (r.userId) recordedKeys.add(String(r.userId));
-            if (r.employeeId) recordedKeys.add(String(r.employeeId));
-            if (r.nik) recordedKeys.add(String(r.nik));
-            if (r.name) recordedKeys.add(r.name);
-        }
-    });
+const buildFilterParams = (pageNum = 1) => {
+    const params = { page: pageNum };
+    if (searchQuery.value.trim()) params.search = searchQuery.value.trim();
+    if (selectedDivision.value && selectedDivision.value !== 'Semua divisi') params.division = selectedDivision.value;
+    if (selectedShift.value && selectedShift.value !== 'Semua shift') params.shift = selectedShift.value;
+    if (selectedPeriod.value && selectedPeriod.value !== 'Semua') params.period = selectedPeriod.value;
+    if (selectedPeriod.value === 'Kustom') {
+        if (customStartDate.value) params.start_date = customStartDate.value;
+        if (customEndDate.value) params.end_date = customEndDate.value;
+    }
+    return params;
+};
 
-    return currentEmployeesList.value.filter(emp => {
-        const idStr = String(emp.id || '');
-        const nikStr = String(emp.nik || '');
-        const nameStr = emp.name;
-        return !recordedKeys.has(idStr) && !recordedKeys.has(nikStr) && !recordedKeys.has(nameStr);
+const fetchRecords = (pageNum = 1) => {
+    router.get(route('admin.manual'), buildFilterParams(pageNum), {
+        preserveState: true,
+        preserveScroll: true,
+        replace: true,
     });
+};
+
+// Only show employees who have NOT yet recorded attendance on form.date
+const availableEmployees = computed(() => {
+    const recordedSet = new Set((props.recordedUserIds || []).map(id => String(id)));
+    return currentEmployeesList.value.filter(emp => !recordedSet.has(String(emp.id)));
 });
 
-watch(() => form.value.date, () => {
+const syncModalRecordedUsers = (targetDate) => {
+    if (!targetDate || targetDate === props.checkDate) return;
+    router.reload({
+        data: { ...buildFilterParams(currentPage.value), check_date: targetDate },
+        only: ['recordedUserIds', 'checkDate'],
+        preserveState: true,
+        preserveScroll: true,
+    });
+};
+
+watch(() => props.recordedUserIds, () => {
     const exists = availableEmployees.value.some(e => e.id === form.value.employeeId);
     if (!exists) {
         form.value.employeeId = availableEmployees.value[0]?.id || '';
     }
 });
 
+watch(() => form.value.date, (newDate) => {
+    if (showModal.value && newDate) {
+        syncModalRecordedUsers(newDate);
+    }
+});
+
 const openAddModal = () => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = props.checkDate || getTodayStr();
     form.value = {
         employeeId: '',
         date: today,
@@ -170,11 +216,9 @@ const openAddModal = () => {
         attachmentFile: null,
         attachmentUrl: null,
     };
-    setTimeout(() => {
-        if (availableEmployees.value.length > 0) {
-            form.value.employeeId = availableEmployees.value[0].id;
-        }
-    }, 10);
+    if (availableEmployees.value.length > 0) {
+        form.value.employeeId = availableEmployees.value[0].id;
+    }
     showModal.value = true;
 };
 
@@ -276,53 +320,11 @@ const executeDelete = () => {
     }
 };
 
-const filteredRecords = computed(() => {
-    const todayStr = getTodayStr();
-    const yesterdayStr = getYesterdayStr();
-    const sevenDaysAgoStr = getDaysAgoStr(7);
-    const monthPrefix = getCurrentMonthPrefix();
-
-    return allAttendanceRecords.value.filter(att => {
-        const query = searchQuery.value.toLowerCase().trim();
-        const matchName = !query ||
-            att.name.toLowerCase().includes(query) ||
-            att.id.toLowerCase().includes(query) ||
-            (att.employeeId && att.employeeId.toLowerCase().includes(query));
-
-        const matchDiv = selectedDivision.value === 'Semua divisi' || att.division === selectedDivision.value;
-        const matchShift = selectedShift.value === 'Semua shift' || att.shift === selectedShift.value;
-
-        // Date matching
-        let matchDate = true;
-        const attDate = att.date || '';
-
-        if (selectedPeriod.value === 'Hari Ini') {
-            matchDate = attDate === todayStr;
-        } else if (selectedPeriod.value === 'Kemarin') {
-            matchDate = attDate === yesterdayStr;
-        } else if (selectedPeriod.value === '7 Hari Terakhir') {
-            matchDate = attDate >= sevenDaysAgoStr && attDate <= todayStr;
-        } else if (selectedPeriod.value === 'Bulan Ini') {
-            matchDate = attDate.startsWith(monthPrefix);
-        } else if (selectedPeriod.value === 'Kustom') {
-            if (customStartDate.value && customEndDate.value) {
-                matchDate = attDate >= customStartDate.value && attDate <= customEndDate.value;
-            } else if (customStartDate.value) {
-                matchDate = attDate >= customStartDate.value;
-            } else if (customEndDate.value) {
-                matchDate = attDate <= customEndDate.value;
-            }
-        }
-
-        return matchName && matchDiv && matchShift && matchDate;
-    });
-});
-
-// Dynamic metrics computed from filtered attendance records
-const countHadir = computed(() => filteredRecords.value.filter(r => (r.status || '').includes('Tepat waktu') || (r.status || '').includes('Terlambat')).length);
-const countTerlambat = computed(() => filteredRecords.value.filter(r => (r.status || '').includes('Terlambat')).length);
-const countIzinSakit = computed(() => filteredRecords.value.filter(r => (r.status || '').includes('Izin') || (r.status || '').includes('Sakit') || r.status === 'Cuti').length);
-const countAlpa = computed(() => filteredRecords.value.filter(r => r.status === 'Alpa').length);
+// Dynamic metrics computed on the server for all filtered records
+const countHadir = computed(() => props.stats?.hadir ?? 0);
+const countTerlambat = computed(() => props.stats?.terlambat ?? 0);
+const countIzinSakit = computed(() => props.stats?.izinSakit ?? 0);
+const countAlpa = computed(() => props.stats?.alpa ?? 0);
 
 const metrics = computed(() => [
     { title: 'Karyawan hadir', value: countHadir.value, sub: activePeriodDescription.value, icon: 'M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z', bg: 'bg-blue-50', text: 'text-blue-600' },
@@ -331,23 +333,41 @@ const metrics = computed(() => [
     { title: 'Alpa', value: countAlpa.value, sub: `Upah hangus - denda Rp${Number(props.factory?.alpa_penalty_amount ?? 100000).toLocaleString('id-ID')}`, icon: 'M13 7a4 4 0 11-8 0 4 4 0 018 0zM9 14a6 6 0 00-6 6h12a6 6 0 00-6-6zM21 12h-6', bg: 'bg-rose-50', text: 'text-rose-500' },
 ]);
 
-// Pagination: 6 data per halaman
-const currentPage = ref(1);
-const pageSize = 6;
-const totalPages = computed(() => Math.ceil(filteredRecords.value.length / pageSize) || 1);
-const paginatedRecords = computed(() => {
-    const start = (currentPage.value - 1) * pageSize;
-    return filteredRecords.value.slice(start, start + pageSize);
+const visiblePages = computed(() => {
+    const last = totalPages.value;
+    const cur = currentPage.value;
+    if (last <= 7) {
+        return Array.from({ length: last }, (_, i) => i + 1);
+    }
+    const pages = [1];
+    const start = Math.max(2, cur - 1);
+    const end = Math.min(last - 1, cur + 1);
+    if (start > 2) pages.push('...');
+    for (let p = start; p <= end; p++) pages.push(p);
+    if (end < last - 1) pages.push('...');
+    pages.push(last);
+    return pages;
 });
 
+const goToPage = (pageNum) => {
+    if (typeof pageNum !== 'number' || pageNum < 1 || pageNum > totalPages.value || pageNum === currentPage.value) {
+        return;
+    }
+    fetchRecords(pageNum);
+};
+
 // Reset filter state helpers
+let isResetting = false;
 const resetAllFilters = () => {
+    isResetting = true;
     searchQuery.value = '';
     selectedDivision.value = 'Semua divisi';
     selectedShift.value = 'Semua shift';
     selectedPeriod.value = 'Semua';
     customStartDate.value = '';
     customEndDate.value = '';
+    fetchRecords(1);
+    setTimeout(() => { isResetting = false; }, 50);
 };
 
 const isAnyFilterActive = computed(() => {
@@ -359,8 +379,13 @@ const isAnyFilterActive = computed(() => {
         customEndDate.value !== '';
 });
 
-watch([searchQuery, selectedDivision, selectedShift, selectedPeriod, customStartDate, customEndDate], () => {
-    currentPage.value = 1;
+let searchDebounce = null;
+watch(searchQuery, () => {
+    if (isResetting) return;
+    clearTimeout(searchDebounce);
+    searchDebounce = setTimeout(() => {
+        fetchRecords(1);
+    }, 300);
 });
 
 const exportAttendanceExcel = () => {
@@ -453,7 +478,7 @@ const exportAttendanceExcel = () => {
                                 </span>
                             </div>
                             <p class="text-xs text-slate-500 mt-1">
-                                {{ filteredRecords.length }} catatan absensi ditemukan dalam sistem
+                                {{ totalRecords }} catatan absensi ditemukan dalam sistem
                             </p>
                         </div>
                         <div class="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full xl:w-auto">
@@ -468,7 +493,7 @@ const exportAttendanceExcel = () => {
 
                             <!-- Periode / Tanggal Dropdown -->
                             <div class="relative inline-block flex-1 sm:flex-initial">
-                                <select v-model="selectedPeriod" 
+                                <select v-model="selectedPeriod" @change="fetchRecords(1)"
                                     class="w-full sm:w-auto appearance-none pl-3.5 pr-10 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 cursor-pointer transition-all">
                                     <option v-for="opt in periodOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
                                 </select>
@@ -481,7 +506,7 @@ const exportAttendanceExcel = () => {
 
                             <!-- Division Dropdown -->
                             <div class="relative inline-block flex-1 sm:flex-initial">
-                                <select v-model="selectedDivision" 
+                                <select v-model="selectedDivision" @change="fetchRecords(1)"
                                     class="w-full sm:w-auto appearance-none pl-3.5 pr-10 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 cursor-pointer transition-all">
                                     <option v-for="div in divisions" :key="div" :value="div">{{ div }}</option>
                                 </select>
@@ -494,7 +519,7 @@ const exportAttendanceExcel = () => {
 
                             <!-- Shift Dropdown -->
                             <div class="relative inline-block flex-1 sm:flex-initial">
-                                <select v-model="selectedShift" 
+                                <select v-model="selectedShift" @change="fetchRecords(1)"
                                     class="w-full sm:w-auto appearance-none pl-3.5 pr-10 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 cursor-pointer transition-all">
                                     <option v-for="sh in shiftsList" :key="sh" :value="sh">{{ sh }}</option>
                                 </select>
@@ -527,11 +552,11 @@ const exportAttendanceExcel = () => {
                         </span>
                         <div class="flex items-center gap-2">
                             <label class="text-[11px] font-semibold text-slate-500">Dari:</label>
-                            <input type="date" v-model="customStartDate" class="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700">
+                            <input type="date" v-model="customStartDate" @change="fetchRecords(1)" class="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700">
                         </div>
                         <div class="flex items-center gap-2">
                             <label class="text-[11px] font-semibold text-slate-500">Sampai:</label>
-                            <input type="date" v-model="customEndDate" class="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700">
+                            <input type="date" v-model="customEndDate" @change="fetchRecords(1)" class="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700">
                         </div>
                         <span class="text-[11px] text-slate-400 italic">
                             (Pilih tanggal awal dan/atau akhir untuk menyaring catatan absensi)
@@ -627,7 +652,7 @@ const exportAttendanceExcel = () => {
                                     </button>
                                 </td>
                             </tr>
-                            <tr v-if="filteredRecords.length === 0">
+                            <tr v-if="paginatedRecords.length === 0">
                                 <td colspan="10" class="px-6 py-12 text-center text-slate-400 text-xs">
                                     Tidak ada data absensi yang sesuai dengan kriteria filter dan pencarian.
                                 </td>
@@ -636,34 +661,35 @@ const exportAttendanceExcel = () => {
                     </table>
                 </div>
                 
-                <!-- Table Footer (Pagination 6 data per halaman) -->
+                <!-- Table Footer (Server Pagination 6 data per halaman) -->
                 <div class="p-4 border-t border-slate-100 flex flex-col sm:flex-row justify-between items-center gap-3 bg-white">
                     <span class="text-xs text-slate-500">
                         Menampilkan 
-                        <span class="font-semibold text-slate-700">{{ filteredRecords.length === 0 ? 0 : (currentPage - 1) * pageSize + 1 }}</span> - 
-                        <span class="font-semibold text-slate-700">{{ Math.min(currentPage * pageSize, filteredRecords.length) }}</span> 
-                        dari <span class="font-semibold text-slate-700">{{ filteredRecords.length }}</span> absensi tercatat
+                        <span class="font-semibold text-slate-700">{{ fromItem }}</span> - 
+                        <span class="font-semibold text-slate-700">{{ toItem }}</span> 
+                        dari <span class="font-semibold text-slate-700">{{ totalRecords }}</span> absensi tercatat
                     </span>
                     <div class="flex items-center gap-2">
                         <button 
-                            @click="currentPage > 1 && currentPage--" 
+                            @click="goToPage(currentPage - 1)" 
                             :disabled="currentPage <= 1"
                             class="px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all"
                             :class="currentPage <= 1 ? 'text-slate-300 bg-slate-50 border-slate-100 cursor-not-allowed' : 'text-slate-600 bg-white border-slate-200 hover:bg-slate-50 active:scale-95'">
                             Sebelumnya
                         </button>
                         <div class="flex items-center gap-1">
-                            <button 
-                                v-for="p in totalPages" 
-                                :key="p" 
-                                @click="currentPage = p"
-                                class="w-7 h-7 text-xs rounded-lg transition-colors flex items-center justify-center"
-                                :class="p === currentPage ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-600 hover:bg-slate-100 font-medium'">
-                                {{ p }}
-                            </button>
+                            <template v-for="(p, i) in visiblePages" :key="`p-${i}-${p}`">
+                                <span v-if="p === '...'" class="px-1.5 text-xs text-slate-400 select-none">...</span>
+                                <button v-else
+                                    @click="goToPage(p)"
+                                    class="w-7 h-7 text-xs rounded-lg transition-colors flex items-center justify-center"
+                                    :class="p === currentPage ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-600 hover:bg-slate-100 font-medium'">
+                                    {{ p }}
+                                </button>
+                            </template>
                         </div>
                         <button 
-                            @click="currentPage < totalPages && currentPage++" 
+                            @click="goToPage(currentPage + 1)" 
                             :disabled="currentPage >= totalPages"
                             class="px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all"
                             :class="currentPage >= totalPages ? 'text-slate-300 bg-slate-50 border-slate-100 cursor-not-allowed' : 'text-slate-600 bg-white border-slate-200 hover:bg-slate-50 active:scale-95'">

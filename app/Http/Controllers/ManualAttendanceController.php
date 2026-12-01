@@ -7,6 +7,7 @@ use App\Models\FactorySetting;
 use App\Models\ShiftSchedule;
 use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -25,6 +26,9 @@ class ManualAttendanceController extends Controller
      */
     public function index(Request $request): Response
     {
+        $now = Carbon::now('Asia/Makassar');
+        $todayStr = $now->toDateString();
+
         $employees = User::where('role', 'karyawan')
             ->where('is_active', true)
             ->with('employeeProfile')
@@ -39,42 +43,82 @@ class ManualAttendanceController extends Controller
                 'isActive' => $e->is_active,
             ]);
 
-        $attendances = Attendance::with(['user.employeeProfile', 'schedule'])
-            ->orderBy('date', 'desc')
-            ->orderBy('id', 'desc')
-            ->get()
-            ->map(function ($att) {
-                return [
-                    'id' => $att->id,
-                    'date' => $att->date->toDateString(),
-                    'employeeId' => $att->user->nik,
-                    'username' => $att->user->username,
-                    'userId' => $att->user_id,
-                    'name' => $att->user->name,
-                    'division' => $att->user->employeeProfile?->division ?? 'Produksi',
-                    'shift' => $att->schedule?->shift_name ?? 'Shift 1',
-                    'timeIn' => $att->time_in ? substr($att->time_in, 0, 5) : '-',
-                    'timeOut' => $att->time_out ? substr($att->time_out, 0, 5) : '-',
-                    'status' => $att->status,
-                    'statusNote' => $att->status_note,
-                    'points' => $att->points_earned,
-                    'penalty' => (float) $att->penalty_amount,
-                    'photo' => $att->photo_in_url,
-                    'photoOut' => $att->photo_out_url,
-                    'distance' => $att->distance_in,
-                    'distanceOut' => $att->distance_out,
-                    'lat' => (float) $att->lat_in,
-                    'lng' => (float) $att->long_in,
-                    'latOut' => (float) $att->lat_out,
-                    'lngOut' => (float) $att->long_out,
-                ];
-            });
+        $baseQuery = $this->buildFilteredQuery($request);
+
+        $countHadir = (clone $baseQuery)->where(function ($q) {
+            $q->where('status', 'like', '%Tepat waktu%')
+                ->orWhere('status', 'like', '%Terlambat%');
+        })->count();
+        $countTerlambat = (clone $baseQuery)->where('status', 'like', '%Terlambat%')->count();
+        $countIzinSakit = (clone $baseQuery)->where(function ($q) {
+            $q->where('status', 'like', '%Izin%')
+                ->orWhere('status', 'like', '%Sakit%')
+                ->orWhere('status', 'Cuti');
+        })->count();
+        $countAlpa = (clone $baseQuery)->where('status', 'Alpa')->count();
+
+        $paginator = $baseQuery->paginate(6)->withQueryString();
+        $recordsData = $paginator->getCollection()->map(function ($att) {
+            return [
+                'id' => $att->id,
+                'date' => $att->date->toDateString(),
+                'employeeId' => $att->user->nik,
+                'username' => $att->user->username,
+                'userId' => $att->user_id,
+                'name' => $att->user->name,
+                'division' => $att->user->employeeProfile?->division ?? 'Produksi',
+                'shift' => $att->schedule?->shift_name ?? 'Shift 1',
+                'timeIn' => $att->time_in ? substr($att->time_in, 0, 5) : '-',
+                'timeOut' => $att->time_out ? substr($att->time_out, 0, 5) : '-',
+                'status' => $att->status,
+                'statusNote' => $att->status_note,
+                'points' => $att->points_earned,
+                'penalty' => (float) $att->penalty_amount,
+                'photo' => $att->photo_in_url,
+                'photoOut' => $att->photo_out_url,
+                'distance' => $att->distance_in,
+                'distanceOut' => $att->distance_out,
+                'lat' => (float) $att->lat_in,
+                'lng' => (float) $att->long_in,
+                'latOut' => (float) $att->lat_out,
+                'lngOut' => (float) $att->long_out,
+            ];
+        })->values();
+
+        $checkDate = $request->filled('check_date')
+            ? Carbon::parse($request->input('check_date'))->toDateString()
+            : $todayStr;
+        $recordedUserIds = Attendance::whereDate('date', $checkDate)->pluck('user_id')->all();
 
         $factory = FactorySetting::current();
 
         return Inertia::render('Admin/ManualAttendance', [
             'employees' => $employees,
-            'records' => $attendances,
+            'records' => [
+                'data' => $recordsData,
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'from' => $paginator->firstItem() ?? 0,
+                'to' => $paginator->lastItem() ?? 0,
+            ],
+            'stats' => [
+                'hadir' => $countHadir,
+                'terlambat' => $countTerlambat,
+                'izinSakit' => $countIzinSakit,
+                'alpa' => $countAlpa,
+            ],
+            'filters' => [
+                'search' => (string) $request->input('search', ''),
+                'division' => (string) $request->input('division', 'Semua divisi'),
+                'shift' => (string) $request->input('shift', 'Semua shift'),
+                'period' => (string) $request->input('period', 'Semua'),
+                'start_date' => (string) $request->input('start_date', ''),
+                'end_date' => (string) $request->input('end_date', ''),
+            ],
+            'checkDate' => $checkDate,
+            'recordedUserIds' => $recordedUserIds,
             'factory' => [
                 'latitude' => (float) $factory->latitude,
                 'longitude' => (float) $factory->longitude,
@@ -174,43 +218,7 @@ class ManualAttendanceController extends Controller
      */
     public function export(Request $request): StreamedResponse
     {
-        $query = Attendance::with(['user.employeeProfile', 'schedule'])
-            ->orderBy('date', 'desc')
-            ->orderBy('id', 'desc');
-
-        if ($request->filled('division') && $request->input('division') !== 'Semua divisi') {
-            $query->whereHas('user.employeeProfile', function ($q) use ($request) {
-                $q->where('division', $request->input('division'));
-            });
-        }
-
-        if ($request->filled('shift') && $request->input('shift') !== 'Semua shift') {
-            $query->whereHas('schedule', function ($q) use ($request) {
-                $q->where('shift_name', $request->input('shift'));
-            });
-        }
-
-        if ($request->filled('status') && $request->input('status') !== 'Semua') {
-            $query->where('status', 'like', '%' . $request->input('status') . '%');
-        }
-
-        if ($request->filled('start_date') && $request->filled('end_date')) {
-            $query->whereBetween('date', [$request->input('start_date'), $request->input('end_date')]);
-        } elseif ($request->filled('start_date')) {
-            $query->whereDate('date', '>=', $request->input('start_date'));
-        } elseif ($request->filled('end_date')) {
-            $query->whereDate('date', '<=', $request->input('end_date'));
-        }
-
-        if ($request->filled('search')) {
-            $search = $request->input('search');
-            $query->whereHas('user', function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('nik', 'like', "%{$search}%");
-            });
-        }
-
-        $records = $query->get();
+        $records = $this->buildFilteredQuery($request)->get();
 
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
@@ -286,5 +294,77 @@ class ManualAttendanceController extends Controller
             'Content-Disposition' => 'attachment; filename="' . $fileName . '"',
             'Cache-Control' => 'max-age=0',
         ]);
+    }
+
+    /**
+     * Build filtered attendance query shared by index() and export().
+     */
+    private function buildFilteredQuery(Request $request): Builder
+    {
+        $query = Attendance::with(['user.employeeProfile', 'schedule'])
+            ->orderBy('date', 'desc')
+            ->orderBy('id', 'desc');
+
+        if ($request->filled('division') && $request->input('division') !== 'Semua divisi') {
+            $query->whereHas('user.employeeProfile', function ($q) use ($request) {
+                $q->where('division', $request->input('division'));
+            });
+        }
+
+        if ($request->filled('shift') && $request->input('shift') !== 'Semua shift') {
+            $shift = $request->input('shift');
+            $query->where(function ($q) use ($shift) {
+                $q->whereHas('schedule', fn ($sq) => $sq->where('shift_name', $shift));
+                if ($shift === 'Shift 1') {
+                    $q->orWhereNull('schedule_id');
+                }
+            });
+        }
+
+        if ($request->filled('status') && $request->input('status') !== 'Semua') {
+            $query->where('status', 'like', '%'.$request->input('status').'%');
+        }
+
+        // Resolve period shorthand or explicit start_date/end_date
+        $now = Carbon::now('Asia/Makassar');
+        $startDate = $request->input('start_date');
+        $endDate = $request->input('end_date');
+        $period = $request->input('period', 'Semua');
+
+        if (! $startDate && ! $endDate) {
+            if ($period === 'Hari Ini') {
+                $startDate = $now->toDateString();
+                $endDate = $now->toDateString();
+            } elseif ($period === 'Kemarin') {
+                $yesterday = $now->copy()->subDay()->toDateString();
+                $startDate = $yesterday;
+                $endDate = $yesterday;
+            } elseif ($period === '7 Hari Terakhir') {
+                $startDate = $now->copy()->subDays(7)->toDateString();
+                $endDate = $now->toDateString();
+            } elseif ($period === 'Bulan Ini') {
+                $startDate = $now->copy()->startOfMonth()->toDateString();
+                $endDate = $now->copy()->endOfMonth()->toDateString();
+            }
+        }
+
+        if ($startDate && $endDate) {
+            $query->whereBetween('date', [$startDate, $endDate]);
+        } elseif ($startDate) {
+            $query->whereDate('date', '>=', $startDate);
+        } elseif ($endDate) {
+            $query->whereDate('date', '<=', $endDate);
+        }
+
+        if ($request->filled('search')) {
+            $search = trim((string) $request->input('search'));
+            $query->whereHas('user', function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                    ->orWhere('nik', 'like', "%{$search}%")
+                    ->orWhere('username', 'like', "%{$search}%");
+            });
+        }
+
+        return $query;
     }
 }

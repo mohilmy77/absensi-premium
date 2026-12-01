@@ -1,11 +1,15 @@
 <script setup>
-import { Head, Link, usePage } from '@inertiajs/vue3';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { ref, computed, watch } from 'vue';
 
 const props = defineProps({
     factory: { type: Object, default: () => ({}) },
-    records: Array,
-    stats: Object,
+    records: {
+        type: Object,
+        default: () => ({ data: [], current_page: 1, last_page: 1, per_page: 6, total: 0, from: 0, to: 0 }),
+    },
+    stats: { type: Object, default: () => ({}) },
+    filters: { type: Object, default: () => ({}) },
 });
 
 const page = usePage();
@@ -23,9 +27,9 @@ const activeEmployee = computed(() => {
 });
 
 // Filters
-const selectedPeriod = ref('Semua');
-const selectedStatus = ref('Semua status');
-const searchQuery = ref('');
+const selectedPeriod = ref(props.filters?.period || 'Semua');
+const selectedStatus = ref(props.filters?.status || 'Semua status');
+const searchQuery = ref(props.filters?.search || '');
 
 const periodOptions = ['Semua', '7 Hari Terakhir', '30 Hari Terakhir', 'Bulan Ini'];
 const statusOptions = ['Semua status', 'Tepat waktu', 'Terlambat', 'Izin', 'Sakit', 'Alpa'];
@@ -67,76 +71,61 @@ const formatDateIndo = (dateStr) => {
     return dateStr;
 };
 
-// All attendance for this logged in employee
-const myAllRecords = computed(() => props.records || []);
+// Server-paginated records & aggregate summary
+const paginatedRecords = computed(() => props.records?.data || []);
+const totalRecords = computed(() => props.records?.total ?? 0);
+const currentPage = computed(() => props.records?.current_page ?? 1);
+const totalPages = computed(() => props.records?.last_page ?? 1);
+const fromItem = computed(() => props.records?.from ?? 0);
+const toItem = computed(() => props.records?.to ?? 0);
 
-// Filtered Records
-const filteredRecords = computed(() => {
-    const now = new Date();
-    
-    return myAllRecords.value.filter(rec => {
-        // Status filter
-        if (selectedStatus.value !== 'Semua status') {
-            const statusStr = (rec.status || '').toLowerCase();
-            if (!statusStr.includes(selectedStatus.value.toLowerCase())) {
-                return false;
-            }
-        }
+const totalHadir = computed(() => props.stats?.totalHadir ?? 0);
+const totalTepatWaktu = computed(() => props.stats?.totalTepatWaktu ?? 0);
+const totalTerlambat = computed(() => props.stats?.totalTerlambat ?? 0);
+const totalPoin = computed(() => props.stats?.totalPoin ?? 0);
 
-        // Period filter
-        if (selectedPeriod.value !== 'Semua' && rec.date) {
-            const recDate = new Date(rec.date);
-            const diffDays = Math.floor((now - recDate) / (1000 * 60 * 60 * 24));
-            
-            if (selectedPeriod.value === '7 Hari Terakhir' && diffDays > 7) return false;
-            if (selectedPeriod.value === '30 Hari Terakhir' && diffDays > 30) return false;
-            if (selectedPeriod.value === 'Bulan Ini') {
-                if (recDate.getMonth() !== now.getMonth() || recDate.getFullYear() !== now.getFullYear()) {
-                    return false;
-                }
-            }
-        }
+const fetchHistory = (pageNum = 1) => {
+    const params = { page: pageNum };
+    if (searchQuery.value.trim()) params.search = searchQuery.value.trim();
+    if (selectedPeriod.value && selectedPeriod.value !== 'Semua') params.period = selectedPeriod.value;
+    if (selectedStatus.value && selectedStatus.value !== 'Semua status') params.status = selectedStatus.value;
 
-        // Search query (date or notes)
-        if (searchQuery.value.trim()) {
-            const q = searchQuery.value.toLowerCase();
-            const matchDate = (rec.date || '').toLowerCase().includes(q);
-            const matchNotes = (rec.notes || '').toLowerCase().includes(q);
-            const matchShift = (rec.shift || '').toLowerCase().includes(q);
-            if (!matchDate && !matchNotes && !matchShift) return false;
-        }
-
-        return true;
+    router.get(route('employee.history'), params, {
+        preserveState: true,
+        preserveScroll: true,
+        replace: true,
     });
+};
+
+const visiblePages = computed(() => {
+    const last = totalPages.value;
+    const cur = currentPage.value;
+    if (last <= 7) {
+        return Array.from({ length: last }, (_, i) => i + 1);
+    }
+    const pages = [1];
+    const start = Math.max(2, cur - 1);
+    const end = Math.min(last - 1, cur + 1);
+    if (start > 2) pages.push('...');
+    for (let p = start; p <= end; p++) pages.push(p);
+    if (end < last - 1) pages.push('...');
+    pages.push(last);
+    return pages;
 });
 
-// Metrics summary for this employee
-const totalHadir = computed(() => props.stats?.totalHadir ?? myAllRecords.value.filter(r => r.timeIn && r.timeIn !== '-').length);
-const totalTepatWaktu = computed(() => props.stats?.totalTepatWaktu ?? myAllRecords.value.filter(r => (r.status || '').includes('Tepat waktu')).length);
-const totalTerlambat = computed(() => props.stats?.totalTerlambat ?? myAllRecords.value.filter(r => (r.status || '').includes('Terlambat')).length);
-const totalPoin = computed(() => {
-    if (props.stats?.totalPoin !== undefined) return props.stats.totalPoin;
-    return myAllRecords.value.reduce((acc, r) => {
-        if (typeof r.points === 'number') return acc + r.points;
-        if (typeof r.points === 'string') {
-            const parsed = parseInt(r.points.replace('+', ''), 10);
-            return acc + (isNaN(parsed) ? 0 : parsed);
-        }
-        return acc;
-    }, 0);
-});
+const goToPage = (pageNum) => {
+    if (typeof pageNum !== 'number' || pageNum < 1 || pageNum > totalPages.value || pageNum === currentPage.value) {
+        return;
+    }
+    fetchHistory(pageNum);
+};
 
-// Pagination (6 data per halaman sesuai standar revisi 6)
-const currentPage = ref(1);
-const pageSize = 6;
-const totalPages = computed(() => Math.ceil(filteredRecords.value.length / pageSize) || 1);
-const paginatedRecords = computed(() => {
-    const start = (currentPage.value - 1) * pageSize;
-    return filteredRecords.value.slice(start, start + pageSize);
-});
-
-watch([selectedPeriod, selectedStatus, searchQuery], () => {
-    currentPage.value = 1;
+let searchDebounce = null;
+watch(searchQuery, () => {
+    clearTimeout(searchDebounce);
+    searchDebounce = setTimeout(() => {
+        fetchHistory(1);
+    }, 300);
 });
 </script>
 
@@ -207,7 +196,7 @@ watch([selectedPeriod, selectedStatus, searchQuery], () => {
             <div class="p-4 sm:p-6 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white">
                 <div>
                     <h3 class="text-base font-bold text-slate-900">Daftar Rekap Kehadiran</h3>
-                    <p class="text-xs text-slate-500 mt-0.5">{{ filteredRecords.length }} catatan ditemukan</p>
+                    <p class="text-xs text-slate-500 mt-0.5">{{ totalRecords }} catatan ditemukan</p>
                 </div>
                 <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto">
                     
@@ -222,7 +211,7 @@ watch([selectedPeriod, selectedStatus, searchQuery], () => {
 
                     <!-- Periode Dropdown -->
                     <div class="relative inline-block w-full sm:w-auto">
-                        <select v-model="selectedPeriod" 
+                        <select v-model="selectedPeriod" @change="fetchHistory(1)"
                             class="w-full appearance-none pl-3.5 pr-10 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 cursor-pointer transition-all">
                             <option v-for="p in periodOptions" :key="p" :value="p">{{ p }}</option>
                         </select>
@@ -235,7 +224,7 @@ watch([selectedPeriod, selectedStatus, searchQuery], () => {
 
                     <!-- Status Dropdown -->
                     <div class="relative inline-block w-full sm:w-auto">
-                        <select v-model="selectedStatus" 
+                        <select v-model="selectedStatus" @change="fetchHistory(1)"
                             class="w-full appearance-none pl-3.5 pr-10 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 cursor-pointer transition-all">
                             <option v-for="s in statusOptions" :key="s" :value="s">{{ s }}</option>
                         </select>
@@ -313,7 +302,7 @@ watch([selectedPeriod, selectedStatus, searchQuery], () => {
                                 </span>
                             </td>
                         </tr>
-                        <tr v-if="filteredRecords.length === 0">
+                        <tr v-if="paginatedRecords.length === 0">
                             <td colspan="7" class="px-6 py-12 text-center text-slate-400">
                                 Tidak ada catatan riwayat absensi yang cocok dengan kriteria filter.
                             </td>
@@ -322,34 +311,35 @@ watch([selectedPeriod, selectedStatus, searchQuery], () => {
                 </table>
             </div>
 
-            <!-- Table Footer Pagination (6 items per page) -->
+            <!-- Table Footer Server Pagination (6 items per page) -->
             <div class="p-4 border-t border-slate-100 flex flex-col sm:flex-row justify-between items-center gap-3 bg-white">
                 <span class="text-xs text-slate-500">
                     Menampilkan 
-                    <span class="font-semibold text-slate-700">{{ filteredRecords.length === 0 ? 0 : (currentPage - 1) * pageSize + 1 }}</span> - 
-                    <span class="font-semibold text-slate-700">{{ Math.min(currentPage * pageSize, filteredRecords.length) }}</span> 
-                    dari <span class="font-semibold text-slate-700">{{ filteredRecords.length }}</span> catatan
+                    <span class="font-semibold text-slate-700">{{ fromItem }}</span> - 
+                    <span class="font-semibold text-slate-700">{{ toItem }}</span> 
+                    dari <span class="font-semibold text-slate-700">{{ totalRecords }}</span> catatan
                 </span>
                 <div class="flex items-center gap-2">
                     <button 
-                        @click="currentPage > 1 && currentPage--" 
+                        @click="goToPage(currentPage - 1)" 
                         :disabled="currentPage <= 1"
                         class="px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all"
                         :class="currentPage <= 1 ? 'text-slate-300 bg-slate-50 border-slate-100 cursor-not-allowed' : 'text-slate-600 bg-white border-slate-200 hover:bg-slate-50 active:scale-95'">
                         Sebelumnya
                     </button>
                     <div class="flex items-center gap-1">
-                        <button 
-                            v-for="p in totalPages" 
-                            :key="p" 
-                            @click="currentPage = p"
-                            class="w-7 h-7 text-xs rounded-lg transition-colors flex items-center justify-center"
-                            :class="p === currentPage ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-600 hover:bg-slate-100 font-medium'">
-                            {{ p }}
-                        </button>
+                        <template v-for="(p, i) in visiblePages" :key="`p-${i}-${p}`">
+                            <span v-if="p === '...'" class="px-1.5 text-xs text-slate-400 select-none">...</span>
+                            <button v-else
+                                @click="goToPage(p)"
+                                class="w-7 h-7 text-xs rounded-lg transition-colors flex items-center justify-center"
+                                :class="p === currentPage ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-600 hover:bg-slate-100 font-medium'">
+                                {{ p }}
+                            </button>
+                        </template>
                     </div>
                     <button 
-                        @click="currentPage < totalPages && currentPage++" 
+                        @click="goToPage(currentPage + 1)" 
                         :disabled="currentPage >= totalPages"
                         class="px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all"
                         :class="currentPage >= totalPages ? 'text-slate-300 bg-slate-50 border-slate-100 cursor-not-allowed' : 'text-slate-600 bg-white border-slate-200 hover:bg-slate-50 active:scale-95'">

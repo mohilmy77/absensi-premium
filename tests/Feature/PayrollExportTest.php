@@ -565,4 +565,55 @@ class PayrollExportTest extends TestCase
         $admin->refresh();
         $this->assertTrue(\Illuminate\Support\Facades\Hash::check('newadminpass123', $admin->password));
     }
+
+    public function test_manual_attendance_and_employee_history_are_server_paginated_and_filtered(): void
+    {
+        $admin = User::where('role', 'admin')->first();
+        $employee = User::where('role', 'karyawan')->where('is_active', true)->first();
+
+        // Create 8 attendance records on distinct dates for the employee
+        $dates = [];
+        for ($i = 1; $i <= 8; $i++) {
+            $d = sprintf('2026-10-%02d', $i);
+            $dates[] = $d;
+            Attendance::updateOrCreate(
+                ['user_id' => $employee->id, 'date' => $d],
+                [
+                    'time_in' => '08:00:00',
+                    'status' => $i <= 6 ? 'Tepat waktu' : 'Terlambat (1-15 mnt)',
+                    'points_earned' => $i <= 6 ? 30 : 20,
+                    'penalty_amount' => 0,
+                ]
+            );
+        }
+
+        // 1. Admin ManualAttendance returns max 6 items per page + accurate stats + recordedUserIds
+        $adminResp = $this->actingAs($admin)->get(route('admin.manual', [
+            'period' => 'Kustom',
+            'start_date' => '2026-10-01',
+            'end_date' => '2026-10-08',
+            'search' => $employee->nik,
+            'check_date' => '2026-10-05',
+        ]));
+        $adminResp->assertOk();
+        $adminProps = $adminResp->viewData('page')['props'];
+        $this->assertCount(6, $adminProps['records']['data']);
+        $this->assertEquals(8, $adminProps['records']['total']);
+        $this->assertEquals(2, $adminProps['records']['last_page']);
+        $this->assertEquals(8, $adminProps['stats']['hadir']);
+        $this->assertEquals(2, $adminProps['stats']['terlambat']);
+        $this->assertContains($employee->id, $adminProps['recordedUserIds']);
+
+        // 2. Employee History returns max 6 items per page and supports status filter
+        $empResp = $this->actingAs($employee)->get(route('employee.history', [
+            'status' => 'Terlambat',
+        ]));
+        $empResp->assertOk();
+        $empProps = $empResp->viewData('page')['props'];
+        $this->assertLessThanOrEqual(6, count($empProps['records']['data']));
+        $this->assertGreaterThanOrEqual(2, $empProps['records']['total']);
+        foreach ($empProps['records']['data'] as $row) {
+            $this->assertStringContainsString('Terlambat', $row['status']);
+        }
+    }
 }
