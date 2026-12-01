@@ -197,6 +197,12 @@ class AttendanceController extends Controller
             ->whereDate('date', $targetDate)
             ->first();
 
+        if ($existing && in_array($existing->status, ['Sakit', 'Izin', 'Alpa', 'Cuti'])) {
+            return back()->withErrors([
+                'message' => "Anda sudah tercatat {$existing->status} oleh admin hari ini, sehingga tidak dapat melakukan absensi hari ini. Silakan absen kembali di hari berikutnya.",
+            ]);
+        }
+
         if ($existing && $existing->time_in) {
             return back()->withErrors(['message' => 'Anda sudah melakukan absensi masuk untuk sesi kerja ini.']);
         }
@@ -238,7 +244,18 @@ class AttendanceController extends Controller
             ]);
         }
 
-        $calc = $this->attendanceService->calculatePointsAndPenalty($shiftStartTime.':00', $now);
+        $calc = $this->attendanceService->calculatePointsAndPenalty($shiftStartTime.':00', $now, [
+            'ontime_tolerance_minutes' => $factory->ontime_tolerance_minutes,
+            'late_tier1_max_minutes' => $factory->late_tier1_max_minutes,
+            'late_tier2_max_minutes' => $factory->late_tier2_max_minutes,
+            'late_tier3_max_minutes' => $factory->late_tier3_max_minutes,
+            'late_penalty_amount' => $factory->late_penalty_amount,
+            'ontime_points' => $factory->ontime_points,
+            'late_tier1_points' => $factory->late_tier1_points,
+            'late_tier2_points' => $factory->late_tier2_points,
+            'late_tier3_points' => $factory->late_tier3_points,
+            'late_penalty_points' => $factory->late_penalty_points,
+        ]);
 
         $photoPath = $this->attendanceService->storeCompressedPhoto($request->input('photo'), $user->id, 'in');
 
@@ -321,6 +338,12 @@ class AttendanceController extends Controller
             $todayAtt = Attendance::where('user_id', $user->id)
                 ->whereDate('date', $today)
                 ->first();
+
+            if ($todayAtt && in_array($todayAtt->status, ['Sakit', 'Izin', 'Alpa', 'Cuti'])) {
+                return back()->withErrors([
+                    'message' => "Anda sudah tercatat {$todayAtt->status} oleh admin hari ini, sehingga tidak dapat melakukan absensi hari ini. Silakan absen kembali di hari berikutnya.",
+                ]);
+            }
 
             if ($todayAtt && $todayAtt->time_in) {
                 $todaySched = ShiftSchedule::where('user_id', $user->id)
@@ -427,7 +450,14 @@ class AttendanceController extends Controller
         $totalIzinSakit = $attendances->filter(fn ($a) => in_array($a['status'] ?? '', ['Izin', 'Sakit']))->count();
         $totalPoin = $attendances->sum('points');
 
+        $factory = FactorySetting::current();
+
         return Inertia::render('Employee/History', [
+            'factory' => [
+                'latitude' => (float) $factory->latitude,
+                'longitude' => (float) $factory->longitude,
+                'radius_meters' => (int) ($factory->radius_meters ?? 100),
+            ],
             'records' => $attendances,
             'stats' => [
                 'totalHadir' => $totalHadir,
@@ -455,22 +485,35 @@ class AttendanceController extends Controller
 
         $daysPresent = $monthAttendances->filter(fn ($a) => $a->time_in !== null || in_array($a->status, ['Izin', 'Sakit', 'Cuti']))->count();
         $totalPoints = $monthAttendances->sum('points_earned');
-        $penaltiesTotal = $monthAttendances->sum('penalty_amount');
+        $lateDenda = (float) $monthAttendances->filter(fn ($a) => str_contains($a->status ?? '', 'Terlambat'))->sum('penalty_amount');
 
         $dailyWage = (float) ($user->employeeProfile?->daily_wage ?? 50000.00);
         $basePay = $daysPresent * $dailyWage;
 
         // Reward evaluation
-        $rewardBonus = 0.00;
+        $tierBonus = 0.00;
         if ($totalPoints >= 900) {
-            $rewardBonus = 250000.00;
+            $tierBonus = 250000.00;
         } elseif ($totalPoints >= 750) {
-            $rewardBonus = 150000.00;
+            $tierBonus = 150000.00;
         } elseif ($totalPoints >= 500) {
-            $rewardBonus = 100000.00;
+            $tierBonus = 100000.00;
         }
 
-        $netSalary = max(0, $basePay + $rewardBonus - $penaltiesTotal);
+        $payroll = PayrollRecord::where('user_id', $user->id)
+            ->where('period_month', $month)
+            ->where('period_year', $year)
+            ->first();
+
+        $adjustments = $payroll ? ($payroll->adjustments ?? []) : [];
+        $customBonus = collect($adjustments)->where('type', 'bonus')->sum('amount');
+        $customTunjangan = collect($adjustments)->where('type', 'tunjangan')->sum('amount');
+        $customKasbon = collect($adjustments)->where('type', 'kasbon')->sum('amount');
+        $customPotongan = collect($adjustments)->where('type', 'potongan')->sum('amount');
+
+        $rewardBonus = $tierBonus + $customBonus;
+        $penaltiesTotal = $lateDenda + $customPotongan;
+        $netSalary = max(0, $basePay + $rewardBonus + $customTunjangan - $penaltiesTotal - $customKasbon);
 
         PayrollRecord::updateOrCreate(
             [

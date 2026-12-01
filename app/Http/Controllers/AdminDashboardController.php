@@ -98,35 +98,76 @@ class AdminDashboardController extends Controller
         $trendRangeLabel = $startDate->format('j').' - '.$now->format('j M Y');
 
         // Shift Operations Overview (Dynamic)
-        $currentHour = (int) $now->format('H');
-        $shift1Status = ($currentHour >= 8 && $currentHour < 16) ? 'Berlangsung' : (($currentHour < 8) ? 'Berikutnya' : 'Selesai');
-        $shift2Status = ($currentHour >= 16 && $currentHour < 24) ? 'Berlangsung' : (($currentHour < 16 && $currentHour >= 8) ? 'Berikutnya' : 'Selesai');
-        $shift3Status = ($currentHour >= 0 && $currentHour < 8) ? 'Berlangsung' : (($currentHour >= 16) ? 'Berikutnya' : 'Selesai');
+        $nowHM = $now->format('H:i');
+        $activeEmployeeIds = User::where('role', 'karyawan')->where('is_active', true)->pluck('id');
+        $todaySchedules = ShiftSchedule::whereDate('date', $today)
+            ->whereIn('user_id', $activeEmployeeIds)
+            ->get()
+            ->keyBy('user_id');
 
-        $shiftDefs = [
-            ['name' => 'Shift 1', 'time' => '08.00 - 17.00 WITA', 'status' => $shift1Status, 'color' => 'blue'],
-            ['name' => 'Shift 2', 'time' => '16.00 - 00.00 WITA', 'status' => $shift2Status, 'color' => 'amber'],
-            ['name' => 'Shift 3', 'time' => '00.00 - 08.00 WITA', 'status' => $shift3Status, 'color' => 'indigo'],
+        $scheduledByShift = [
+            'Shift 1' => 0,
+            'Shift 2' => 0,
+            'Shift 3' => 0,
+        ];
+        foreach ($activeEmployeeIds as $empId) {
+            $shiftName = $todaySchedules->get($empId)?->shift_name ?? 'Shift 1';
+            if (isset($scheduledByShift[$shiftName])) {
+                $scheduledByShift[$shiftName]++;
+            }
+        }
+
+        $attendedByShift = [
+            'Shift 1' => 0,
+            'Shift 2' => 0,
+            'Shift 3' => 0,
+        ];
+        foreach ($todayAttendances->whereNotNull('time_in') as $att) {
+            $shiftName = $att->schedule?->shift_name ?? ($todaySchedules->get($att->user_id)?->shift_name ?? 'Shift 1');
+            if (isset($attendedByShift[$shiftName])) {
+                $attendedByShift[$shiftName]++;
+            }
+        }
+
+        $resolveShiftStatus = function (string $start, string $end) use ($nowHM): string {
+            $isActive = false;
+            if ($end === '00:00' && $start > '00:00') {
+                $isActive = $nowHM >= $start;
+            } elseif ($start <= $end) {
+                $isActive = $nowHM >= $start && $nowHM < $end;
+            } else {
+                $isActive = $nowHM >= $start || $nowHM < $end;
+            }
+
+            if ($isActive) {
+                return 'Berlangsung';
+            }
+
+            if ($start === '00:00') {
+                return $nowHM >= '12:00' ? 'Berikutnya' : 'Selesai';
+            }
+
+            return $nowHM < $start ? 'Berikutnya' : 'Selesai';
+        };
+
+        $shiftColors = [
+            'Shift 1' => 'blue',
+            'Shift 2' => 'amber',
+            'Shift 3' => 'indigo',
         ];
 
         $shiftOperations = [];
-        foreach ($shiftDefs as $sd) {
-            $scheduledCount = ShiftSchedule::whereDate('date', $today)
-                ->where('shift_name', $sd['name'])
-                ->count();
-
-            $attendedCount = Attendance::whereDate('date', $today)
-                ->whereNotNull('time_in')
-                ->whereHas('schedule', fn ($q) => $q->where('shift_name', $sd['name']))
-                ->count();
-
+        foreach (['Shift 1', 'Shift 2', 'Shift 3'] as $shiftName) {
+            $times = $factory->getShiftTimes($shiftName);
+            $scheduledCount = $scheduledByShift[$shiftName];
+            $attendedCount = $attendedByShift[$shiftName];
             $percent = $scheduledCount > 0 ? min(100, (int) round(($attendedCount / $scheduledCount) * 100)) : 0;
 
             $shiftOperations[] = [
-                'name' => $sd['name'],
-                'time' => $sd['time'],
-                'status' => $sd['status'],
-                'color' => $sd['color'],
+                'name' => $shiftName,
+                'time' => str_replace(':', '.', $times['start']).' - '.str_replace(':', '.', $times['end']).' WITA',
+                'status' => $resolveShiftStatus($times['start'], $times['end']),
+                'color' => $shiftColors[$shiftName],
                 'scheduledCount' => $scheduledCount,
                 'attendedCount' => $attendedCount,
                 'percent' => $percent,

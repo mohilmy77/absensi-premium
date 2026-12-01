@@ -1,7 +1,6 @@
 <script setup>
 import { Head, usePage } from '@inertiajs/vue3';
-import { ref, computed } from 'vue';
-import { currentEmployee, schedules } from '@/stores/appState.js';
+import { computed } from 'vue';
 
 const props = defineProps({
     weekDays: { type: Array, default: () => [] },
@@ -10,45 +9,11 @@ const props = defineProps({
 const page = usePage();
 const currentUser = computed(() => {
     const authUser = page.props.auth?.user;
-    if (authUser) {
-        return {
-            name: authUser.name,
-            division: authUser.employee_profile?.division || 'Produksi',
-        };
-    }
-    return currentEmployee.value;
+    return {
+        name: authUser?.name || 'Karyawan',
+        division: authUser?.employee_profile?.division || 'Produksi',
+    };
 });
-
-// Toast
-const toastMessage = ref('');
-const showToast = ref(false);
-const triggerToast = (msg) => {
-    toastMessage.value = msg;
-    showToast.value = true;
-    setTimeout(() => {
-        showToast.value = false;
-    }, 3500);
-};
-
-const daysMeta = [
-    { label: 'Sen, 5' },
-    { label: 'Sel, 6' },
-    { label: 'Rab, 7' },
-    { label: 'Kam, 8' },
-    { label: 'Jum, 9' },
-    { label: 'Sab, 10' },
-    { label: 'Min, 11' },
-];
-
-const getTimeForShift = (s) => {
-    switch(s) {
-        case 'Shift 1': return '08.00 – 17.00';
-        case 'Shift 2': return '16.00 – 00.00';
-        case 'Shift 3': return '00.00 – 08.00';
-        case 'Libur': return 'Libur';
-        default: return '08.00 – 17.00';
-    }
-};
 
 const dayLabelAbbr = {
     'Senin': 'Sen', 'Selasa': 'Sel', 'Rabu': 'Rab', 'Kamis': 'Kam', 'Jumat': 'Jum', 'Sabtu': 'Sab', 'Minggu': 'Min',
@@ -56,32 +21,16 @@ const dayLabelAbbr = {
 };
 
 const roster = computed(() => {
-    if (props.weekDays && props.weekDays.length > 0) {
-        return props.weekDays.map(item => {
-            const shortDay = dayLabelAbbr[item.dayName] || item.dayName.substring(0, 3);
-            const isOff = item.shiftName === 'Libur';
-            const timeStr = isOff ? 'Libur' : `${item.startTime.replace(':', '.')} – ${item.endTime.replace(':', '.')}`;
-            return {
-                day: `${shortDay}, ${item.formattedDate.split(' ')[0]}`,
-                shift: item.shiftName,
-                time: timeStr,
-                isOff,
-                isToday: item.isToday,
-            };
-        });
-    }
-
-    const empId = currentEmployee.value.id;
-    const empSchedule = schedules.value[empId] || ['Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Libur', 'Shift 1'];
-
-    return daysMeta.map((day, idx) => {
-        const s = empSchedule[idx] || 'Shift 1';
+    return (props.weekDays || []).map(item => {
+        const shortDay = dayLabelAbbr[item.dayName] || item.dayName.substring(0, 3);
+        const isOff = item.shiftName === 'Libur';
+        const timeStr = isOff ? 'Libur' : `${item.startTime.replace(':', '.')} – ${item.endTime.replace(':', '.')}`;
         return {
-            day: day.label,
-            shift: s,
-            time: getTimeForShift(s),
-            isOff: s === 'Libur',
-            isToday: false,
+            day: `${shortDay}, ${item.formattedDate.split(' ')[0]}`,
+            shift: item.shiftName,
+            time: timeStr,
+            isOff,
+            isToday: item.isToday,
         };
     });
 });
@@ -92,22 +41,14 @@ const weekRangeLabel = computed(() => {
         const last = props.weekDays[props.weekDays.length - 1];
         return `${first.formattedDate} – ${last.formattedDate} • WITA`;
     }
-    return '5–11 Oktober 2026 • WITA';
+    return '-';
 });
 </script>
 
 <template>
-    <Head title="Jadwal Minggu Ini - Premium Es Kristal" />
+    <Head title="Jadwal Minggu Ini" />
 
     <div class="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
-            
-            <!-- Toast Notification -->
-            <div v-if="showToast" class="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-3 transition-all animate-bounce-subtle">
-                <div class="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
-                </div>
-                <span class="text-sm font-medium">{{ toastMessage }}</span>
-            </div>
 
             <!-- Header -->
             <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">

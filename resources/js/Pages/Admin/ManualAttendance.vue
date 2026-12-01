@@ -1,32 +1,15 @@
 <script setup>
 import { Head, router } from '@inertiajs/vue3';
 import { ref, computed, watch } from 'vue';
-import { 
-    attendanceRecords, 
-    employees, 
-    addAttendanceRecord, 
-    deleteAttendanceRecord,
-    createSampleSelfie
-} from '@/stores/appState.js';
 
 const props = defineProps({
     employees: Array,
     records: Array,
+    factory: { type: Object, default: () => null },
 });
 
-const currentEmployeesList = computed(() => {
-    if (props.employees && props.employees.length > 0) {
-        return props.employees;
-    }
-    return employees.value;
-});
-
-const allAttendanceRecords = computed(() => {
-    if (props.records && props.records.length > 0) {
-        return props.records;
-    }
-    return attendanceRecords.value;
-});
+const currentEmployeesList = computed(() => props.employees || []);
+const allAttendanceRecords = computed(() => props.records || []);
 
 const searchQuery = ref('');
 const selectedDivision = ref('Semua divisi');
@@ -220,7 +203,7 @@ const currentModalTime = computed(() => {
 });
 
 const formatDateSlash = (dateStr) => {
-    if (!dateStr || dateStr === '-') return '09/11/2026';
+    if (!dateStr || dateStr === '-') return '-';
     if (dateStr.includes('-')) {
         const parts = dateStr.split('-');
         if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
@@ -281,23 +264,15 @@ const confirmDelete = (rec) => {
 const executeDelete = () => {
     if (recordToDelete.value) {
         const name = recordToDelete.value.name;
-        if (typeof recordToDelete.value.id === 'number') {
-            router.delete(route('admin.manual.destroy', recordToDelete.value.id), {
-                preserveScroll: true,
-                onSuccess: () => {
-                    triggerToast(`Catatan absensi ${name} berhasil dihapus. Karyawan kini dapat melakukan absensi ulang.`);
-                    showDeleteModal.value = false;
-                    recordToDelete.value = null;
-                },
-                onError: (errors) => alert(Object.values(errors)[0] || 'Gagal menghapus absensi.'),
-            });
-            return;
-        }
-
-        deleteAttendanceRecord(recordToDelete.value.id);
-        triggerToast(`Catatan absensi ${name} berhasil dihapus. Karyawan kini dapat melakukan absensi ulang.`);
-        showDeleteModal.value = false;
-        recordToDelete.value = null;
+        router.delete(route('admin.manual.destroy', recordToDelete.value.id), {
+            preserveScroll: true,
+            onSuccess: () => {
+                triggerToast(`Catatan absensi ${name} berhasil dihapus. Karyawan kini dapat melakukan absensi ulang.`);
+                showDeleteModal.value = false;
+                recordToDelete.value = null;
+            },
+            onError: (errors) => alert(Object.values(errors)[0] || 'Gagal menghapus absensi.'),
+        });
     }
 };
 
@@ -353,7 +328,7 @@ const metrics = computed(() => [
     { title: 'Karyawan hadir', value: countHadir.value, sub: activePeriodDescription.value, icon: 'M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z', bg: 'bg-blue-50', text: 'text-blue-600' },
     { title: 'Terlambat', value: countTerlambat.value, sub: activePeriodDescription.value, icon: 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z', bg: 'bg-amber-50', text: 'text-amber-500' },
     { title: 'Izin / sakit', value: countIzinSakit.value, sub: 'Surat / izin disetujui', icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2', bg: 'bg-sky-50', text: 'text-sky-500' },
-    { title: 'Alpa', value: countAlpa.value, sub: 'Upah hangus - denda Rp100.000', icon: 'M13 7a4 4 0 11-8 0 4 4 0 018 0zM9 14a6 6 0 00-6 6h12a6 6 0 00-6-6zM21 12h-6', bg: 'bg-rose-50', text: 'text-rose-500' },
+    { title: 'Alpa', value: countAlpa.value, sub: `Upah hangus - denda Rp${Number(props.factory?.alpa_penalty_amount ?? 100000).toLocaleString('id-ID')}`, icon: 'M13 7a4 4 0 11-8 0 4 4 0 018 0zM9 14a6 6 0 00-6 6h12a6 6 0 00-6-6zM21 12h-6', bg: 'bg-rose-50', text: 'text-rose-500' },
 ]);
 
 // Pagination: 6 data per halaman
@@ -770,17 +745,23 @@ const exportAttendanceExcel = () => {
                         <div class="flex justify-between items-center">
                             <span class="text-slate-500">Titik Koordinat:</span>
                             <div class="flex items-center gap-2">
-                                <span class="font-mono text-slate-700 font-semibold">{{ (selectedPhotoRecord.lat || 0.539716).toFixed(6) }}, {{ (selectedPhotoRecord.lng || 123.058278).toFixed(6) }}</span>
-                                <a :href="`https://maps.google.com/?q=${selectedPhotoRecord.lat || 0.539716},${selectedPhotoRecord.lng || 123.058278}`" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:text-blue-800 text-[11px] font-semibold underline inline-flex items-center gap-1">
-                                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
-                                    Buka Maps
-                                </a>
+                                <template v-if="selectedPhotoRecord.lat && selectedPhotoRecord.lng">
+                                    <span class="font-mono text-slate-700 font-semibold">{{ Number(selectedPhotoRecord.lat).toFixed(6) }}, {{ Number(selectedPhotoRecord.lng).toFixed(6) }}</span>
+                                    <a :href="`https://maps.google.com/?q=${selectedPhotoRecord.lat},${selectedPhotoRecord.lng}`" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:text-blue-800 text-[11px] font-semibold underline inline-flex items-center gap-1">
+                                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
+                                        Buka Maps
+                                    </a>
+                                </template>
+                                <span v-else-if="props.factory?.latitude && props.factory?.longitude" class="font-mono text-slate-700 font-semibold">
+                                    {{ Number(props.factory.latitude).toFixed(6) }}, {{ Number(props.factory.longitude).toFixed(6) }}
+                                </span>
+                                <span v-else class="text-slate-400">-</span>
                             </div>
                         </div>
                         <div class="flex justify-between items-center">
                             <span class="text-slate-500">Jarak ke Pabrik:</span>
                             <span class="font-bold text-emerald-600">
-                                {{ selectedPhotoRecord.distanceMeters ? `${selectedPhotoRecord.distanceMeters} meter (Di dalam radius 100m)` : 'Terverifikasi dalam radius pabrik' }}
+                                {{ selectedPhotoRecord.distanceMeters || selectedPhotoRecord.distance ? `${selectedPhotoRecord.distanceMeters || selectedPhotoRecord.distance} meter (Di dalam radius ${props.factory?.radius_meters ?? 100}m)` : 'Terverifikasi dalam radius pabrik' }}
                             </span>
                         </div>
                     </div>
@@ -852,16 +833,17 @@ const exportAttendanceExcel = () => {
                             </label>
                             <input type="file" accept="image/*,.pdf" @change="handleFileUpload" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-500 file:mr-3 file:py-1 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer">
                             <p class="text-[11px] text-emerald-600 mt-1" v-if="form.attachmentFile">
-                                ✓ File terlampir: <span class="font-semibold">{{ form.attachmentFile.name }}</span> (Gaji dihitung penuh, tanpa potongan).
+                                ✓ File terlampir: <span class="font-semibold">{{ form.attachmentFile.name }}</span>
+                                ({{ Number(props.factory?.izin_sakit_with_attachment_penalty ?? 0) > 0 ? 'Dikenakan potongan Rp ' + Number(props.factory?.izin_sakit_with_attachment_penalty ?? 0).toLocaleString('id-ID') : 'Gaji dihitung penuh, tanpa potongan' }}).
                             </p>
                             <p class="text-[11px] text-amber-600 mt-1" v-else>
-                                * Tanpa lampiran: Gaji hari ini tetap dihitung, namun dikenakan <strong>potongan denda Rp 50.000</strong>.
+                                * Tanpa lampiran: Gaji hari ini tetap dihitung, namun dikenakan <strong>potongan denda Rp {{ Number(props.factory?.izin_sakit_no_attachment_penalty ?? 50000).toLocaleString('id-ID') }}</strong>.
                             </p>
                         </div>
 
                         <div class="p-3 bg-rose-50 border border-rose-100 rounded-lg text-xs text-rose-700 space-y-1" v-if="form.status === 'Alpa'">
                             <p class="font-semibold">Ketentuan Alpa:</p>
-                            <p>Gaji hari itu tidak dihitung (upah hangus) dan dikenakan <strong>potongan denda Rp 100.000</strong>. Poin: 0.</p>
+                            <p>Gaji hari itu tidak dihitung (upah hangus) dan dikenakan <strong>potongan denda Rp {{ Number(props.factory?.alpa_penalty_amount ?? 100000).toLocaleString('id-ID') }}</strong>. Poin: 0.</p>
                         </div>
 
                         <div class="space-y-1.5">

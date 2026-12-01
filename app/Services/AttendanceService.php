@@ -109,11 +109,12 @@ class AttendanceService
     }
 
     /**
-     * Calculate points earned and penalty based on shift start time and actual clock-in time.
+     * Calculate points earned and penalty based on shift start time, actual clock-in time, and configurable rules.
      *
+     * @param  array<string, mixed>|null  $rules
      * @return array{status: string, late_minutes: int, points: int, penalty: float}
      */
-    public function calculatePointsAndPenalty(string $shiftStartTime, Carbon $clockInTime): array
+    public function calculatePointsAndPenalty(string $shiftStartTime, Carbon $clockInTime, ?array $rules = null): array
     {
         $targetTime = $clockInTime->copy()->setTimeFromTimeString($shiftStartTime);
 
@@ -126,50 +127,67 @@ class AttendanceService
             $targetTime->subDay();
         }
 
-        if ($clockInTime->lessThanOrEqualTo($targetTime)) {
+        $ontimeTolerance = (int) ($rules['ontime_tolerance_minutes'] ?? 0);
+        $tier1Max = (int) ($rules['late_tier1_max_minutes'] ?? 15);
+        $tier2Max = (int) ($rules['late_tier2_max_minutes'] ?? 30);
+        $tier3Max = (int) ($rules['late_tier3_max_minutes'] ?? 60);
+        $penaltyAmount = (float) ($rules['late_penalty_amount'] ?? 25000.00);
+
+        $ontimePoints = (int) ($rules['ontime_points'] ?? 30);
+        $tier1Points = (int) ($rules['late_tier1_points'] ?? 20);
+        $tier2Points = (int) ($rules['late_tier2_points'] ?? 10);
+        $tier3Points = (int) ($rules['late_tier3_points'] ?? 0);
+        $penaltyPoints = (int) ($rules['late_penalty_points'] ?? 0);
+
+        $ontimeDeadline = $targetTime->copy()->addMinutes($ontimeTolerance);
+
+        if ($clockInTime->lessThanOrEqualTo($ontimeDeadline)) {
             return [
                 'status' => 'Tepat waktu',
                 'late_minutes' => 0,
-                'points' => 30,
+                'points' => $ontimePoints,
                 'penalty' => 0.00,
             ];
         }
 
         $lateMinutes = (int) $targetTime->diffInMinutes($clockInTime);
 
-        if ($lateMinutes <= 15) {
+        if ($lateMinutes <= $tier1Max) {
+            $minStart = $ontimeTolerance + 1;
+
             return [
-                'status' => 'Terlambat (1-15 mnt)',
+                'status' => "Terlambat ({$minStart}-{$tier1Max} mnt)",
                 'late_minutes' => $lateMinutes,
-                'points' => 20,
+                'points' => $tier1Points,
                 'penalty' => 0.00,
             ];
         }
 
-        if ($lateMinutes <= 30) {
+        if ($lateMinutes <= $tier2Max) {
+            $minStart = $tier1Max + 1;
+
             return [
-                'status' => 'Terlambat (16-30 mnt)',
+                'status' => "Terlambat ({$minStart}-{$tier2Max} mnt)",
                 'late_minutes' => $lateMinutes,
-                'points' => 10,
+                'points' => $tier2Points,
                 'penalty' => 0.00,
             ];
         }
 
-        if ($lateMinutes <= 60) {
+        if ($lateMinutes <= $tier3Max) {
             return [
-                'status' => 'Terlambat (>30 mnt)',
+                'status' => "Terlambat (>{$tier2Max} mnt)",
                 'late_minutes' => $lateMinutes,
-                'points' => 0,
+                'points' => $tier3Points,
                 'penalty' => 0.00,
             ];
         }
 
-        // Terlambat > 60 menit: Denda Rp25.000
         return [
-            'status' => 'Terlambat (>60 mnt)',
+            'status' => "Terlambat (>{$tier3Max} mnt)",
             'late_minutes' => $lateMinutes,
-            'points' => 0,
-            'penalty' => 25000.00,
+            'points' => $penaltyPoints,
+            'penalty' => $penaltyAmount,
         ];
     }
 

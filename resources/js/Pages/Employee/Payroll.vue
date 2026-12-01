@@ -1,7 +1,6 @@
 <script setup>
 import { Head, usePage } from '@inertiajs/vue3';
-import { ref, computed } from 'vue';
-import { currentEmployee, payrollAdjustments } from '@/stores/appState.js';
+import { computed } from 'vue';
 
 const props = defineProps({
     payroll: { type: Object, default: () => null },
@@ -10,21 +9,18 @@ const props = defineProps({
 const page = usePage();
 const currentUser = computed(() => {
     const authUser = page.props.auth?.user;
-    if (authUser) {
-        return {
-            id: authUser.nik || authUser.id,
-            name: authUser.name,
-            division: authUser.employee_profile?.division || 'Produksi',
-            isActive: authUser.is_active !== false,
-            points: authUser.employee_profile?.points_balance || 0,
-        };
-    }
-    return currentEmployee.value;
+    return {
+        id: authUser?.nik || authUser?.id || '-',
+        name: authUser?.name || 'Karyawan',
+        division: authUser?.employee_profile?.division || 'Produksi',
+        isActive: authUser ? authUser.is_active !== false : true,
+        points: authUser?.employee_profile?.points_balance || 0,
+    };
 });
 
 const pointsData = computed(() => {
     const isActive = currentUser.value.isActive !== false;
-    const pts = isActive ? (props.payroll?.totalPoints ?? (currentUser.value.points || 270)) : 0;
+    const pts = isActive ? (props.payroll?.totalPoints ?? (currentUser.value.points || 0)) : 0;
     const max = 900;
     const progressPercentage = Math.min(100, Math.round((pts / max) * 100));
 
@@ -69,78 +65,10 @@ const pointsData = computed(() => {
         ],
     };
 });
-
-const salaryData = computed(() => {
-    const isActive = currentUser.value.isActive !== false;
-
-    if (props.payroll) {
-        const daysWorked = isActive ? props.payroll.daysPresent : 0;
-        const dailyWage = props.payroll.dailyWage || 50000;
-        const grossSalary = isActive ? props.payroll.basePay : 0;
-        const rewardBonus = isActive ? props.payroll.rewardBonus : 0;
-        const deductions = isActive ? props.payroll.penaltiesTotal : 0;
-        const totalSalary = isActive ? props.payroll.netSalary : 0;
-
-        const months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
-        const monthName = months[(props.payroll.month || 10) - 1];
-        const year = props.payroll.year || 2026;
-
-        return {
-            isActive,
-            period: isActive ? `Periode ${monthName} ${year} • ${props.payroll.status || 'Sementara'}` : `Periode ${monthName} ${year} • Ditangguhkan`,
-            daysWorked,
-            dailyWage,
-            baseWage: isActive ? `Rp ${grossSalary.toLocaleString('id-ID')}` : 'Rp 0',
-            rewardBonus: isActive ? `+ Rp ${rewardBonus.toLocaleString('id-ID')}` : '+ Rp 0',
-            deductions: isActive ? `- Rp ${deductions.toLocaleString('id-ID')}` : '- Rp 0',
-            totalSalary: isActive ? `Rp ${totalSalary.toLocaleString('id-ID')}` : 'Rp 0 (Ditangguhkan)',
-            grossSalary,
-            totalReward: rewardBonus,
-            deductionsNum: deductions,
-            totalSalaryNum: totalSalary,
-        };
-    }
-
-    const emp = currentEmployee.value;
-    const daysWorked = isActive ? 9 : 0;
-    const dailyWage = Number(emp.wage) || 60000;
-    const grossSalary = isActive ? (daysWorked * dailyWage) : 0;
-
-    // Adjustments
-    const empAdj = isActive ? (payrollAdjustments.value[emp.id] || []) : [];
-    const bonus = empAdj.filter(a => a.type === 'bonus').reduce((acc, a) => acc + (Number(a.amount) || 0), 0);
-    const deductions = empAdj.filter(a => a.type === 'potongan').reduce((acc, a) => acc + (Number(a.amount) || 0), 0);
-    
-    // Reward bonus from points
-    let rewardFromPoints = 0;
-    if (isActive) {
-        if (emp.points >= 900) rewardFromPoints = 250000;
-        else if (emp.points >= 750) rewardFromPoints = 150000;
-        else if (emp.points >= 500) rewardFromPoints = 100000;
-    }
-
-    const totalReward = isActive ? (rewardFromPoints + bonus) : 0;
-    const totalSalary = isActive ? Math.max(0, grossSalary + totalReward - deductions) : 0;
-
-    return {
-        isActive,
-        period: isActive ? 'Periode Oktober 2026 • Sementara' : 'Periode Oktober 2026 • Ditangguhkan',
-        daysWorked,
-        dailyWage,
-        baseWage: isActive ? `Rp ${grossSalary.toLocaleString('id-ID')}` : 'Rp 0',
-        rewardBonus: isActive ? `+ Rp ${totalReward.toLocaleString('id-ID')}` : '+ Rp 0',
-        deductions: isActive ? `- Rp ${deductions.toLocaleString('id-ID')}` : '- Rp 0',
-        totalSalary: isActive ? `Rp ${totalSalary.toLocaleString('id-ID')}` : 'Rp 0 (Ditangguhkan)',
-        grossSalary,
-        totalReward,
-        deductionsNum: deductions,
-        totalSalaryNum: totalSalary,
-    };
-});
 </script>
 
 <template>
-    <Head title="Poin Saya - Premium Es Kristal" />
+    <Head title="Poin Saya" />
 
     <div class="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
             
@@ -148,7 +76,7 @@ const salaryData = computed(() => {
             <div v-if="!currentUser.isActive" class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 flex items-center gap-3 shadow-xs">
                 <div class="w-8 h-8 rounded-lg bg-rose-100 flex items-center justify-center shrink-0 text-rose-600 font-bold">!</div>
                 <div class="text-xs">
-                    <strong class="font-bold">Status Akun: Nonaktif.</strong> Seluruh hak estimasi upah dan reward poin ditangguhkan oleh administrator.
+                    <strong class="font-bold">Status Akun: Nonaktif.</strong> Seluruh perolehan poin kehadiran dan reward ditangguhkan oleh administrator.
                 </div>
             </div>
 

@@ -1,7 +1,6 @@
 <script setup>
 import { Link, usePage } from '@inertiajs/vue3';
 import { ref, computed, watch } from 'vue';
-import { adminProfile } from '@/stores/appState.js';
 
 const props = defineProps({
     title: String,
@@ -12,16 +11,11 @@ const mobileMenuOpen = ref(false);
 const mainContentRef = ref(null);
 
 const authUser = computed(() => page.props.auth?.user);
-const adminProfileData = computed(() => {
-    if (authUser.value) {
-        return {
-            name: authUser.value.name,
-            role: 'Administrator Pabrik',
-            avatar: authUser.value.avatar || 'AD',
-        };
-    }
-    return adminProfile.value || {};
-});
+const adminProfileData = computed(() => ({
+    name: authUser.value?.name || 'Administrator Pabrik',
+    role: 'Administrator Pabrik',
+    avatar: authUser.value?.avatar || 'AD',
+}));
 
 const employeeCount = computed(() => {
     if (page.props.employeeCount !== undefined && page.props.employeeCount !== null) {

@@ -1,12 +1,9 @@
 <script setup>
 import { Head, Link, usePage } from '@inertiajs/vue3';
 import { ref, computed, watch } from 'vue';
-import { 
-    currentEmployee, 
-    attendanceRecords 
-} from '@/stores/appState.js';
 
 const props = defineProps({
+    factory: { type: Object, default: () => ({}) },
     records: Array,
     stats: Object,
 });
@@ -22,7 +19,7 @@ const activeEmployee = computed(() => {
             isActive: authUser.value.is_active,
         };
     }
-    return currentEmployee.value || {};
+    return {};
 });
 
 // Filters
@@ -71,14 +68,7 @@ const formatDateIndo = (dateStr) => {
 };
 
 // All attendance for this logged in employee
-const myAllRecords = computed(() => {
-    if (props.records) {
-        return props.records;
-    }
-    const empId = activeEmployee.value?.id;
-    if (!empId) return [];
-    return attendanceRecords.value.filter(a => a.employeeId === empId || a.name === activeEmployee.value?.name);
-});
+const myAllRecords = computed(() => props.records || []);
 
 // Filtered Records
 const filteredRecords = computed(() => {
@@ -151,7 +141,7 @@ watch([selectedPeriod, selectedStatus, searchQuery], () => {
 </script>
 
 <template>
-    <Head title="Riwayat Presensi - Premium Es Kristal" />
+    <Head title="Riwayat Absensi" />
 
     <div class="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
 
@@ -433,11 +423,17 @@ watch([selectedPeriod, selectedStatus, searchQuery], () => {
                         <div class="flex justify-between items-center">
                             <span class="text-slate-500">Titik Koordinat:</span>
                             <div class="flex items-center gap-2">
-                                <span class="font-mono text-slate-700 font-semibold text-[11px] sm:text-xs">{{ Number(selectedPhotoRecord.lat || 0.539716).toFixed(6) }}, {{ Number(selectedPhotoRecord.lng || 123.058278).toFixed(6) }}</span>
-                                <a :href="`https://maps.google.com/?q=${selectedPhotoRecord.lat || 0.539716},${selectedPhotoRecord.lng || 123.058278}`" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:text-blue-800 text-[11px] font-semibold underline inline-flex items-center gap-1">
-                                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
-                                    Buka Maps
-                                </a>
+                                <template v-if="selectedPhotoRecord.lat && selectedPhotoRecord.lng">
+                                    <span class="font-mono text-slate-700 font-semibold text-[11px] sm:text-xs">{{ Number(selectedPhotoRecord.lat).toFixed(6) }}, {{ Number(selectedPhotoRecord.lng).toFixed(6) }}</span>
+                                    <a :href="`https://maps.google.com/?q=${selectedPhotoRecord.lat},${selectedPhotoRecord.lng}`" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:text-blue-800 text-[11px] font-semibold underline inline-flex items-center gap-1">
+                                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
+                                        Buka Maps
+                                    </a>
+                                </template>
+                                <span v-else-if="props.factory?.latitude && props.factory?.longitude" class="font-mono text-slate-700 font-semibold text-[11px] sm:text-xs">
+                                    {{ Number(props.factory.latitude).toFixed(6) }}, {{ Number(props.factory.longitude).toFixed(6) }}
+                                </span>
+                                <span v-else class="text-slate-400">-</span>
                             </div>
                         </div>
                         <div class="flex justify-between items-center">

@@ -1,30 +1,45 @@
 <script setup>
 import { Head, router } from '@inertiajs/vue3';
 import { ref, computed, onMounted } from 'vue';
-import { factorySettings, saveFactoryGeofence } from '@/stores/appState.js';
 
 const props = defineProps({
     factory: { type: Object, default: () => null },
 });
 
-// Factory configuration state from shared store or props
-const factoryName = ref(props.factory?.name || factorySettings.value.name);
-const factoryAddress = ref(factorySettings.value.address);
-const timezone = ref(factorySettings.value.timezone);
+// Factory configuration state from props
+const factoryName = ref(props.factory?.name || 'Pabrik Premium Es Kristal Gorontalo');
 
 // 3 Shifts Operational Hours Configuration
-const shift1Start = ref(props.factory?.shift1_start_time || factorySettings.value.shift1_start_time || '08:00');
-const shift1End = ref(props.factory?.shift1_end_time || factorySettings.value.shift1_end_time || '17:00');
-const shift2Start = ref(props.factory?.shift2_start_time || factorySettings.value.shift2_start_time || '16:00');
-const shift2End = ref(props.factory?.shift2_end_time || factorySettings.value.shift2_end_time || '00:00');
-const shift3Start = ref(props.factory?.shift3_start_time || factorySettings.value.shift3_start_time || '00:00');
-const shift3End = ref(props.factory?.shift3_end_time || factorySettings.value.shift3_end_time || '08:00');
+const shift1Start = ref(props.factory?.shift1_start_time || '08:00');
+const shift1End = ref(props.factory?.shift1_end_time || '17:00');
+const shift2Start = ref(props.factory?.shift2_start_time || '16:00');
+const shift2End = ref(props.factory?.shift2_end_time || '00:00');
+const shift3Start = ref(props.factory?.shift3_start_time || '00:00');
+const shift3End = ref(props.factory?.shift3_end_time || '08:00');
 
 // Attendance Window Rules in Minutes (Number input)
-const checkinEarlyMinutes = ref(props.factory?.checkin_early_minutes ?? factorySettings.value.checkin_early_minutes ?? 30);
-const checkinLateMinutes = ref(props.factory?.checkin_late_minutes ?? factorySettings.value.checkin_late_minutes ?? 60);
-const checkoutEarlyMinutes = ref(props.factory?.checkout_early_minutes ?? factorySettings.value.checkout_early_minutes ?? 30);
-const checkoutLateMinutes = ref(props.factory?.checkout_late_minutes ?? factorySettings.value.checkout_late_minutes ?? 60);
+const checkinEarlyMinutes = ref(props.factory?.checkin_early_minutes ?? 30);
+const checkinLateMinutes = ref(props.factory?.checkin_late_minutes ?? 60);
+const checkoutEarlyMinutes = ref(props.factory?.checkout_early_minutes ?? 30);
+const checkoutLateMinutes = ref(props.factory?.checkout_late_minutes ?? 60);
+
+// Ontime, Lateness, Penalty & Points Configuration
+const ontimeToleranceMinutes = ref(props.factory?.ontime_tolerance_minutes ?? 0);
+const lateTier1MaxMinutes = ref(props.factory?.late_tier1_max_minutes ?? 15);
+const lateTier2MaxMinutes = ref(props.factory?.late_tier2_max_minutes ?? 30);
+const lateTier3MaxMinutes = ref(props.factory?.late_tier3_max_minutes ?? 60);
+const latePenaltyAmount = ref(props.factory?.late_penalty_amount ?? 25000);
+
+const ontimePoints = ref(props.factory?.ontime_points ?? 30);
+const lateTier1Points = ref(props.factory?.late_tier1_points ?? 20);
+const lateTier2Points = ref(props.factory?.late_tier2_points ?? 10);
+const lateTier3Points = ref(props.factory?.late_tier3_points ?? 0);
+const latePenaltyPoints = ref(props.factory?.late_penalty_points ?? 0);
+
+// Absence Penalties (Alpa, Izin & Sakit)
+const alpaPenaltyAmount = ref(props.factory?.alpa_penalty_amount ?? 100000);
+const izinSakitNoAttachmentPenalty = ref(props.factory?.izin_sakit_no_attachment_penalty ?? 50000);
+const izinSakitWithAttachmentPenalty = ref(props.factory?.izin_sakit_with_attachment_penalty ?? 0);
 
 // Helper to add or subtract minutes from "HH:MM"
 const adjustTimeMinutes = (timeStr, deltaMinutes) => {
@@ -60,9 +75,9 @@ const previewShift3 = computed(() => {
 });
 
 const location = ref({
-    lat: props.factory?.lat ?? factorySettings.value.lat,
-    lng: props.factory?.lng ?? factorySettings.value.lng,
-    radius: props.factory?.radius ?? factorySettings.value.radius,
+    lat: props.factory?.lat ?? 0.557914,
+    lng: props.factory?.lng ?? 123.055948,
+    radius: props.factory?.radius ?? 100,
 });
 
 onMounted(() => {
@@ -81,22 +96,19 @@ onMounted(() => {
         checkinLateMinutes.value = Number(props.factory.checkin_late_minutes ?? checkinLateMinutes.value);
         checkoutEarlyMinutes.value = Number(props.factory.checkout_early_minutes ?? checkoutEarlyMinutes.value);
         checkoutLateMinutes.value = Number(props.factory.checkout_late_minutes ?? checkoutLateMinutes.value);
-    } else {
-        factoryName.value = factorySettings.value.name;
-        factoryAddress.value = factorySettings.value.address;
-        location.value.lat = factorySettings.value.lat;
-        location.value.lng = factorySettings.value.lng;
-        location.value.radius = factorySettings.value.radius;
-        shift1Start.value = factorySettings.value.shift1_start_time || '08:00';
-        shift1End.value = factorySettings.value.shift1_end_time || '17:00';
-        shift2Start.value = factorySettings.value.shift2_start_time || '16:00';
-        shift2End.value = factorySettings.value.shift2_end_time || '00:00';
-        shift3Start.value = factorySettings.value.shift3_start_time || '00:00';
-        shift3End.value = factorySettings.value.shift3_end_time || '08:00';
-        checkinEarlyMinutes.value = Number(factorySettings.value.checkin_early_minutes ?? 30);
-        checkinLateMinutes.value = Number(factorySettings.value.checkin_late_minutes ?? 60);
-        checkoutEarlyMinutes.value = Number(factorySettings.value.checkout_early_minutes ?? 30);
-        checkoutLateMinutes.value = Number(factorySettings.value.checkout_late_minutes ?? 60);
+        ontimeToleranceMinutes.value = Number(props.factory.ontime_tolerance_minutes ?? ontimeToleranceMinutes.value);
+        lateTier1MaxMinutes.value = Number(props.factory.late_tier1_max_minutes ?? lateTier1MaxMinutes.value);
+        lateTier2MaxMinutes.value = Number(props.factory.late_tier2_max_minutes ?? lateTier2MaxMinutes.value);
+        lateTier3MaxMinutes.value = Number(props.factory.late_tier3_max_minutes ?? lateTier3MaxMinutes.value);
+        latePenaltyAmount.value = Number(props.factory.late_penalty_amount ?? latePenaltyAmount.value);
+        ontimePoints.value = Number(props.factory.ontime_points ?? ontimePoints.value);
+        lateTier1Points.value = Number(props.factory.late_tier1_points ?? lateTier1Points.value);
+        lateTier2Points.value = Number(props.factory.late_tier2_points ?? lateTier2Points.value);
+        lateTier3Points.value = Number(props.factory.late_tier3_points ?? lateTier3Points.value);
+        latePenaltyPoints.value = Number(props.factory.late_penalty_points ?? latePenaltyPoints.value);
+        alpaPenaltyAmount.value = Number(props.factory.alpa_penalty_amount ?? alpaPenaltyAmount.value);
+        izinSakitNoAttachmentPenalty.value = Number(props.factory.izin_sakit_no_attachment_penalty ?? izinSakitNoAttachmentPenalty.value);
+        izinSakitWithAttachmentPenalty.value = Number(props.factory.izin_sakit_with_attachment_penalty ?? izinSakitWithAttachmentPenalty.value);
     }
 });
 
@@ -160,28 +172,23 @@ const saveSettings = () => {
         checkin_late_minutes: Number(checkinLateMinutes.value),
         checkout_early_minutes: Number(checkoutEarlyMinutes.value),
         checkout_late_minutes: Number(checkoutLateMinutes.value),
+        ontime_tolerance_minutes: Number(ontimeToleranceMinutes.value),
+        late_tier1_max_minutes: Number(lateTier1MaxMinutes.value),
+        late_tier2_max_minutes: Number(lateTier2MaxMinutes.value),
+        late_tier3_max_minutes: Number(lateTier3MaxMinutes.value),
+        late_penalty_amount: Number(latePenaltyAmount.value),
+        ontime_points: Number(ontimePoints.value),
+        late_tier1_points: Number(lateTier1Points.value),
+        late_tier2_points: Number(lateTier2Points.value),
+        late_tier3_points: Number(lateTier3Points.value),
+        late_penalty_points: Number(latePenaltyPoints.value),
+        alpa_penalty_amount: Number(alpaPenaltyAmount.value),
+        izin_sakit_no_attachment_penalty: Number(izinSakitNoAttachmentPenalty.value),
+        izin_sakit_with_attachment_penalty: Number(izinSakitWithAttachmentPenalty.value),
     }, {
         preserveScroll: true,
         onSuccess: () => {
             isSaving.value = false;
-            saveFactoryGeofence({
-                name: factoryName.value,
-                address: factoryAddress.value,
-                lat: location.value.lat,
-                lng: location.value.lng,
-                radius: location.value.radius,
-                timezone: timezone.value,
-                shift1_start_time: shift1Start.value,
-                shift1_end_time: shift1End.value,
-                shift2_start_time: shift2Start.value,
-                shift2_end_time: shift2End.value,
-                shift3_start_time: shift3Start.value,
-                shift3_end_time: shift3End.value,
-                checkin_early_minutes: Number(checkinEarlyMinutes.value),
-                checkin_late_minutes: Number(checkinLateMinutes.value),
-                checkout_early_minutes: Number(checkoutEarlyMinutes.value),
-                checkout_late_minutes: Number(checkoutLateMinutes.value),
-            });
             triggerToast('Pengaturan 3 shift jam operasional & batas presensi berhasil disimpan!');
         },
         onError: (err) => {
@@ -199,37 +206,6 @@ const circleScalePx = computed(() => {
     const normalized = (location.value.radius - 10) / (1000 - 10);
     return Math.round(minPx + normalized * (maxPx - minPx));
 });
-
-// 3 Operational Shifts (PRD Compliant)
-const shifts = [
-    {
-        name: 'Shift 1',
-        time: '08.00 - 17.00 WITA',
-        duration: '9 Jam (8 Jam Kerja + 1 Jam Istirahat)',
-        bg: 'bg-emerald-50',
-        border: 'border-emerald-200',
-        text: 'text-emerald-800',
-        dot: 'bg-emerald-500',
-    },
-    {
-        name: 'Shift 2',
-        time: '16.00 - 00.00 WITA',
-        duration: '8 Jam Kerja (Overlap 1 jam handover)',
-        bg: 'bg-sky-50',
-        border: 'border-sky-200',
-        text: 'text-sky-800',
-        dot: 'bg-sky-500',
-    },
-    {
-        name: 'Shift 3',
-        time: '00.00 - 08.00 WITA',
-        duration: '8 Jam Kerja (Operasional lintas malam)',
-        bg: 'bg-indigo-50',
-        border: 'border-indigo-200',
-        text: 'text-indigo-800',
-        dot: 'bg-indigo-500',
-    },
-];
 </script>
 
 <template>
@@ -342,7 +318,7 @@ const shifts = [
                             <svg class="w-4 h-4 text-blue-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
                             </svg>
-                            <span>Titik koordinat pabrik resmi terverifikasi: Jl. Imam Bonjol, Kota Gorontalo (0.539716, 123.058278).</span>
+                            <span>Titik koordinat pabrik aktif ({{ factoryName }}): {{ Number(location.lat).toFixed(6) }}, {{ Number(location.lng).toFixed(6) }} (Radius {{ location.radius }}m).</span>
                         </div>
 
                     </div>
@@ -388,7 +364,7 @@ const shifts = [
                                 </div>
 
                                 <!-- Text Inside Circle -->
-                                <p class="text-[11px] sm:text-xs font-bold text-slate-800 text-center leading-tight">Premium Es Kristal</p>
+                                <p class="text-[11px] sm:text-xs font-bold text-slate-800 text-center leading-tight px-2">{{ factoryName }}</p>
                                 <p class="text-[9px] sm:text-[10px] font-semibold text-blue-700 text-center mt-0.5">Radius {{ location.radius }} meter</p>
                             </div>
 
@@ -620,6 +596,171 @@ const shifts = [
                                     <strong class="text-amber-700">{{ previewShift3.checkout }}</strong>
                                 </div>
                             </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Panel Atur Waktu Tepat Waktu, Terlambat & Poin -->
+            <div class="bg-white p-5 sm:p-7 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 pb-4 border-b border-slate-100">
+                    <div>
+                        <h2 class="text-base sm:text-lg font-bold text-slate-900">Atur Waktu Tepat Waktu, Terlambat & Poin</h2>
+                        <p class="text-xs text-slate-500 mt-0.5">Tentukan batas toleransi keterlambatan (menit), perolehan poin kehadiran, dan nominal denda keterlambatan berat.</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <!-- Tepat Waktu -->
+                    <div class="p-4 rounded-xl bg-emerald-50/50 border border-emerald-200 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-emerald-900">Tepat Waktu</span>
+                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-700">+{{ ontimePoints }} Poin</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Toleransi (mnt)</label>
+                                <input v-model.number="ontimeToleranceMinutes" type="number" min="0" max="120"
+                                    class="w-full px-2.5 py-1.5 text-xs font-bold font-mono border border-emerald-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Poin Didapat</label>
+                                <input v-model.number="ontimePoints" type="number" min="0" max="1000"
+                                    class="w-full px-2.5 py-1.5 text-xs font-bold font-mono border border-emerald-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20">
+                            </div>
+                        </div>
+                        <p class="text-[10px] text-emerald-700">Absen ≤ {{ ontimeToleranceMinutes }} menit dari jam masuk (Shift 1 maks. {{ adjustTimeMinutes(shift1Start, ontimeToleranceMinutes) }} WITA).</p>
+                    </div>
+
+                    <!-- Terlambat Tingkat 1 -->
+                    <div class="p-4 rounded-xl bg-sky-50/50 border border-sky-200 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-sky-900">Terlambat Tingkat 1</span>
+                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-700">+{{ lateTier1Points }} Poin</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Batas Maks (mnt)</label>
+                                <input v-model.number="lateTier1MaxMinutes" type="number" min="1" max="240"
+                                    class="w-full px-2.5 py-1.5 text-xs font-bold font-mono border border-sky-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500/20">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Poin Didapat</label>
+                                <input v-model.number="lateTier1Points" type="number" min="0" max="1000"
+                                    class="w-full px-2.5 py-1.5 text-xs font-bold font-mono border border-sky-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500/20">
+                            </div>
+                        </div>
+                        <p class="text-[10px] text-sky-700">Terlambat {{ Number(ontimeToleranceMinutes) + 1 }}–{{ lateTier1MaxMinutes }} menit (Shift 1 s/d {{ adjustTimeMinutes(shift1Start, lateTier1MaxMinutes) }} WITA).</p>
+                    </div>
+
+                    <!-- Terlambat Tingkat 2 -->
+                    <div class="p-4 rounded-xl bg-amber-50/50 border border-amber-200 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-amber-900">Terlambat Tingkat 2</span>
+                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-700">+{{ lateTier2Points }} Poin</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Batas Maks (mnt)</label>
+                                <input v-model.number="lateTier2MaxMinutes" type="number" min="1" max="360"
+                                    class="w-full px-2.5 py-1.5 text-xs font-bold font-mono border border-amber-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Poin Didapat</label>
+                                <input v-model.number="lateTier2Points" type="number" min="0" max="1000"
+                                    class="w-full px-2.5 py-1.5 text-xs font-bold font-mono border border-amber-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20">
+                            </div>
+                        </div>
+                        <p class="text-[10px] text-amber-700">Terlambat {{ Number(lateTier1MaxMinutes) + 1 }}–{{ lateTier2MaxMinutes }} menit (Shift 1 s/d {{ adjustTimeMinutes(shift1Start, lateTier2MaxMinutes) }} WITA).</p>
+                    </div>
+
+                    <!-- Terlambat Tingkat 3 (Tanpa Denda) -->
+                    <div class="p-4 rounded-xl bg-orange-50/50 border border-orange-200 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-orange-900">Terlambat (&gt;{{ lateTier2MaxMinutes }} mnt)</span>
+                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-orange-100 text-orange-700">+{{ lateTier3Points }} Poin</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Batas Denda (mnt)</label>
+                                <input v-model.number="lateTier3MaxMinutes" type="number" min="1" max="480"
+                                    class="w-full px-2.5 py-1.5 text-xs font-bold font-mono border border-orange-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Poin Didapat</label>
+                                <input v-model.number="lateTier3Points" type="number" min="0" max="1000"
+                                    class="w-full px-2.5 py-1.5 text-xs font-bold font-mono border border-orange-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20">
+                            </div>
+                        </div>
+                        <p class="text-[10px] text-orange-700">Terlambat s/d {{ lateTier3MaxMinutes }} menit belum kena denda (Shift 1 s/d {{ adjustTimeMinutes(shift1Start, lateTier3MaxMinutes) }} WITA).</p>
+                    </div>
+
+                    <!-- Terlambat Berat (Kena Denda) -->
+                    <div class="p-4 rounded-xl bg-rose-50/50 border border-rose-200 space-y-3 md:col-span-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-rose-900">Terlambat Berat (&gt;{{ lateTier3MaxMinutes }} menit • Denda)</span>
+                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700">+{{ latePenaltyPoints }} Poin • Denda Rp {{ Number(latePenaltyAmount || 0).toLocaleString('id-ID') }}</span>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Nominal Denda Terlambat (Rp)</label>
+                                <input v-model.number="latePenaltyAmount" type="number" min="0" step="5000"
+                                    class="w-full px-3 py-1.5 text-xs font-bold font-mono border border-rose-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500/20">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Poin Didapat</label>
+                                <input v-model.number="latePenaltyPoints" type="number" min="0" max="1000"
+                                    class="w-full px-3 py-1.5 text-xs font-bold font-mono border border-rose-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500/20">
+                            </div>
+                        </div>
+                        <p class="text-[10px] text-rose-700">Jika karyawan absen lebih dari {{ lateTier3MaxMinutes }} menit setelah jam masuk shift (Shift 1 &gt; {{ adjustTimeMinutes(shift1Start, lateTier3MaxMinutes) }} WITA), otomatis tercatat denda Rp {{ Number(latePenaltyAmount || 0).toLocaleString('id-ID') }} yang masuk ke Pinjaman/Potongan.</p>
+                    </div>
+                </div>
+
+                <!-- Pengaturan Potongan Ketidakhadiran (Alpa, Izin & Sakit) -->
+                <div class="pt-4 border-t border-slate-100 space-y-3">
+                    <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">Pengaturan Potongan Alpa, Izin &amp; Sakit</h3>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <!-- Potongan Alpa -->
+                        <div class="p-4 rounded-xl bg-rose-50/50 border border-rose-200 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-rose-900">Potongan Alpa</span>
+                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700">Rp {{ Number(alpaPenaltyAmount || 0).toLocaleString('id-ID') }}</span>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Nominal Potongan (Rp)</label>
+                                <input v-model.number="alpaPenaltyAmount" type="number" min="0" step="5000"
+                                    class="w-full px-3 py-1.5 text-xs font-bold font-mono border border-rose-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500/20">
+                            </div>
+                            <p class="text-[10px] text-rose-700">Potongan ketika admin mencatat status Alpa untuk karyawan.</p>
+                        </div>
+
+                        <!-- Potongan Izin / Sakit Tanpa Lampiran -->
+                        <div class="p-4 rounded-xl bg-amber-50/50 border border-amber-200 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-amber-900">Izin / Sakit Tanpa Lampiran</span>
+                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-700">Rp {{ Number(izinSakitNoAttachmentPenalty || 0).toLocaleString('id-ID') }}</span>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Nominal Potongan (Rp)</label>
+                                <input v-model.number="izinSakitNoAttachmentPenalty" type="number" min="0" step="5000"
+                                    class="w-full px-3 py-1.5 text-xs font-bold font-mono border border-amber-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20">
+                            </div>
+                            <p class="text-[10px] text-amber-700">Potongan ketika Izin/Sakit dicatat tanpa melampirkan surat atau foto.</p>
+                        </div>
+
+                        <!-- Potongan Izin / Sakit Dengan Lampiran -->
+                        <div class="p-4 rounded-xl bg-emerald-50/50 border border-emerald-200 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-emerald-900">Izin / Sakit Ada Lampiran</span>
+                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-700">Rp {{ Number(izinSakitWithAttachmentPenalty || 0).toLocaleString('id-ID') }}</span>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Nominal Potongan (Rp)</label>
+                                <input v-model.number="izinSakitWithAttachmentPenalty" type="number" min="0" step="5000"
+                                    class="w-full px-3 py-1.5 text-xs font-bold font-mono border border-emerald-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20">
+                            </div>
+                            <p class="text-[10px] text-emerald-700">Potongan ketika Izin/Sakit disertai lampiran surat izin atau dokter.</p>
                         </div>
                     </div>
                 </div>

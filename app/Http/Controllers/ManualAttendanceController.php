@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Attendance;
+use App\Models\FactorySetting;
 use App\Models\ShiftSchedule;
 use App\Models\User;
 use Carbon\Carbon;
@@ -69,9 +70,19 @@ class ManualAttendanceController extends Controller
                 ];
             });
 
+        $factory = FactorySetting::current();
+
         return Inertia::render('Admin/ManualAttendance', [
             'employees' => $employees,
             'records' => $attendances,
+            'factory' => [
+                'latitude' => (float) $factory->latitude,
+                'longitude' => (float) $factory->longitude,
+                'radius_meters' => (int) ($factory->radius_meters ?? 100),
+                'alpa_penalty_amount' => (float) ($factory->alpa_penalty_amount ?? 100000),
+                'izin_sakit_no_attachment_penalty' => (float) ($factory->izin_sakit_no_attachment_penalty ?? 50000),
+                'izin_sakit_with_attachment_penalty' => (float) ($factory->izin_sakit_with_attachment_penalty ?? 0),
+            ],
         ]);
     }
 
@@ -113,17 +124,16 @@ class ManualAttendanceController extends Controller
         $schedule = ShiftSchedule::where('user_id', $user->id)->whereDate('date', $dateStr)->first();
         $scheduleId = $schedule?->id;
 
-        // Salary deduction & points rules:
-        // - Izin with letter: day paid, penalty 0, points 0
-        // - Izin without letter: day paid, penalty 50.000, points 0
-        // - Sakit with doctor's letter: day paid, penalty 0, points 0
-        // - Sakit without doctor's letter: day paid, penalty 50.000, points 0
-        // - Alpa: day NOT paid, penalty 100.000, points 0
+        $factory = FactorySetting::current();
+
+        // Salary deduction & points rules (configured in Pengaturan Pabrik):
         $penalty = 0.00;
         if ($status === 'Alpa') {
-            $penalty = 100000.00;
+            $penalty = (float) ($factory->alpa_penalty_amount ?? 100000.00);
         } elseif ($status === 'Izin' || $status === 'Sakit') {
-            $penalty = $hasAttachment ? 0.00 : 50000.00;
+            $penalty = $hasAttachment
+                ? (float) ($factory->izin_sakit_with_attachment_penalty ?? 0.00)
+                : (float) ($factory->izin_sakit_no_attachment_penalty ?? 50000.00);
         }
 
         $points = 0;

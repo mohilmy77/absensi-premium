@@ -1,37 +1,26 @@
 <script setup>
 import { Head, router } from '@inertiajs/vue3';
 import { ref, computed, watch } from 'vue';
-import { 
-    employees, 
-    addEmployee, 
-    updateEmployee, 
-    deleteEmployee, 
-    toggleEmployeeStatus,
-    generateNextEmployeeId 
-} from '@/stores/appState.js';
 
 const props = defineProps({
     employees: Array,
 });
 
 const currentEmployeesList = computed(() => {
-    if (props.employees && props.employees.length > 0) {
-        return props.employees.map(e => ({
-            id: e.employeeId || e.nik,
-            userId: e.id,
-            nik: e.nik || e.employeeId,
-            username: e.username || '',
-            name: e.name,
-            division: e.division,
-            phone: e.phone,
-            statusKerja: e.status,
-            wage: e.dailyWage,
-            joinedDate: e.joinedDate,
-            isActive: e.isActive,
-            avatar: e.avatar || 'EM',
-        }));
-    }
-    return employees.value;
+    return (props.employees || []).map(e => ({
+        id: e.employeeId || e.nik,
+        userId: e.id,
+        nik: e.nik || e.employeeId,
+        username: e.username || '',
+        name: e.name,
+        division: e.division,
+        phone: e.phone,
+        statusKerja: e.status,
+        wage: e.dailyWage,
+        joinedDate: e.joinedDate,
+        isActive: e.isActive,
+        avatar: e.avatar || 'EM',
+    }));
 });
 
 const searchQuery = ref('');
@@ -238,7 +227,7 @@ const toggleStatus = (emp) => {
             triggerToast(`Status akun ${emp.name} berhasil diperbarui.`);
         },
         onError: () => {
-            toggleEmployeeStatus(emp.id);
+            triggerToast(`Gagal memperbarui status akun ${emp.name}.`);
         },
     });
 };

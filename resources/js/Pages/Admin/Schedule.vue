@@ -1,25 +1,36 @@
 <script setup>
 import { Head, router } from '@inertiajs/vue3';
 import { ref, computed, watch } from 'vue';
-import { 
-    employees, 
-    schedules, 
-    setEmployeeSchedule, 
-    saveAllSchedules 
-} from '@/stores/appState.js';
 
 const props = defineProps({
     dates: { type: Array, default: () => [] },
     matrix: { type: Array, default: () => [] },
     currentStart: { type: String, default: '' },
+    todayWeekStart: { type: String, default: '' },
+    factory: { type: Object, default: () => null },
 });
 
 const searchQuery = ref('');
 const selectedDivision = ref('Semua divisi');
 const divisions = ['Semua divisi', 'Produksi', 'Kasir', 'Supervisor', 'Driver'];
 
+const parseLocalDate = (dateStr) => {
+    const [y, m, d] = String(dateStr).split('-').map(Number);
+    return new Date(y, (m || 1) - 1, d || 1);
+};
+
 // Week navigation
-const weekOffset = ref(0); // 0 = current week, -1 = last week, +1 = next week
+const fallbackWeekOffset = ref(0); // Only used when props.currentStart is absent
+
+const weekOffset = computed(() => {
+    if (props.currentStart && props.todayWeekStart) {
+        const cur = parseLocalDate(props.currentStart);
+        const todayStart = parseLocalDate(props.todayWeekStart);
+        const diffDays = Math.round((cur - todayStart) / (1000 * 60 * 60 * 24));
+        return Math.round(diffDays / 7);
+    }
+    return fallbackWeekOffset.value;
+});
 
 const dayNamesMap = {
     'Mon': 'Sen', 'Tue': 'Sel', 'Wed': 'Rab', 'Thu': 'Kam', 'Fri': 'Jum', 'Sat': 'Sab', 'Sun': 'Min',
@@ -34,7 +45,10 @@ const weekDates = computed(() => {
         }));
     }
 
-    const baseDate = new Date(2026, 9, 5); // Monday 5 Oct 2026
+    const now = new Date();
+    const dayOfWeek = now.getDay();
+    const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+    const baseDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMonday);
     baseDate.setDate(baseDate.getDate() + (weekOffset.value * 7));
 
     const dayNames = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
@@ -60,7 +74,7 @@ const currentWeekLabel = computed(() => {
 
 const navigateWeek = (deltaDays) => {
     if (props.currentStart) {
-        const cur = new Date(props.currentStart);
+        const cur = parseLocalDate(props.currentStart);
         cur.setDate(cur.getDate() + deltaDays);
         const yyyy = cur.getFullYear();
         const mm = String(cur.getMonth() + 1).padStart(2, '0');
@@ -68,7 +82,7 @@ const navigateWeek = (deltaDays) => {
         const newStartDate = `${yyyy}-${mm}-${dd}`;
         router.get('/admin/schedule', { start_date: newStartDate }, { preserveState: true });
     } else {
-        weekOffset.value += (deltaDays > 0 ? 1 : -1);
+        fallbackWeekOffset.value += (deltaDays > 0 ? 1 : -1);
     }
 };
 
@@ -109,27 +123,14 @@ watch(() => props.matrix, (newMatrix) => {
         });
         localMatrix.value = map;
     }
-}, { immediate: true });
+}, { immediate: true, deep: true });
 
 // Merged employee schedule list
 const employeeSchedules = computed(() => {
-    if (props.matrix && props.matrix.length > 0) {
-        return props.matrix.map(emp => ({
-            ...emp,
-            displayId: emp.nik || emp.id,
-        }));
-    }
-
-    return employees.value.map(emp => {
-        if (!schedules.value[emp.id]) {
-            schedules.value[emp.id] = ['Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Libur', 'Shift 1'];
-        }
-        return {
-            ...emp,
-            displayId: emp.id,
-            schedule: schedules.value[emp.id],
-        };
-    });
+    return (props.matrix || []).map(emp => ({
+        ...emp,
+        displayId: emp.nik || emp.id,
+    }));
 });
 
 const getEmployeeShift = (emp, day, index) => {
@@ -168,37 +169,28 @@ watch([searchQuery, selectedDivision], () => {
     currentPage.value = 1;
 });
 
-const onShiftChange = (empId, dateStr, newShift, dayIdx) => {
-    if (props.matrix && props.matrix.length > 0) {
-        if (!localMatrix.value[empId]) localMatrix.value[empId] = {};
-        localMatrix.value[empId][dateStr] = newShift;
+const onShiftChange = (empId, dateStr, newShift) => {
+    if (!localMatrix.value[empId]) localMatrix.value[empId] = {};
+    localMatrix.value[empId][dateStr] = newShift;
 
-        router.post('/admin/schedule', {
-            user_id: empId,
-            date: dateStr,
-            shift_name: newShift,
-        }, {
-            preserveScroll: true,
-            preserveState: true,
-            onSuccess: () => {
-                triggerToast(`Jadwal shift berhasil diubah menjadi ${newShift}`);
-            },
-            onError: (err) => {
-                triggerToast('Gagal mengubah jadwal: ' + (Object.values(err)[0] || 'Terjadi kesalahan'));
-            }
-        });
-    } else {
-        setEmployeeSchedule(empId, dayIdx, newShift);
-    }
+    router.post('/admin/schedule', {
+        user_id: empId,
+        date: dateStr,
+        shift_name: newShift,
+    }, {
+        preserveScroll: true,
+        preserveState: true,
+        onSuccess: () => {
+            triggerToast(`Jadwal shift berhasil diubah menjadi ${newShift}`);
+        },
+        onError: (err) => {
+            triggerToast('Gagal mengubah jadwal: ' + (Object.values(err)[0] || 'Terjadi kesalahan'));
+        }
+    });
 };
 
 const saveSchedule = () => {
-    if (props.matrix && props.matrix.length > 0) {
-        triggerToast('Semua perubahan shift tersimpan otomatis ke database.');
-    } else {
-        saveAllSchedules(schedules.value);
-        triggerToast('Jadwal shift seluruh karyawan berhasil disimpan ke sistem!');
-    }
+    triggerToast('Semua perubahan shift tersimpan otomatis ke database.');
 };
 
 const exportScheduleExcel = () => {
@@ -265,9 +257,15 @@ const exportScheduleExcel = () => {
                 </div>
                 
                 <div class="flex flex-wrap items-center gap-2">
-                    <span class="bg-emerald-50 text-emerald-700 border border-emerald-100 text-[10px] font-bold px-2 py-1 rounded-md">Shift 1 • 08.00 - 17.00</span>
-                    <span class="bg-sky-50 text-sky-700 border border-sky-100 text-[10px] font-bold px-2 py-1 rounded-md">Shift 2 • 16.00 - 00.00</span>
-                    <span class="bg-indigo-50 text-indigo-700 border border-indigo-100 text-[10px] font-bold px-2 py-1 rounded-md">Shift 3 • 00.00 - 08.00</span>
+                    <span class="bg-emerald-50 text-emerald-700 border border-emerald-100 text-[10px] font-bold px-2 py-1 rounded-md">
+                        Shift 1 • {{ (factory?.shift1_start_time || '08:00').replace(':', '.') }} - {{ (factory?.shift1_end_time || '17:00').replace(':', '.') }}
+                    </span>
+                    <span class="bg-sky-50 text-sky-700 border border-sky-100 text-[10px] font-bold px-2 py-1 rounded-md">
+                        Shift 2 • {{ (factory?.shift2_start_time || '16:00').replace(':', '.') }} - {{ (factory?.shift2_end_time || '00:00').replace(':', '.') }}
+                    </span>
+                    <span class="bg-indigo-50 text-indigo-700 border border-indigo-100 text-[10px] font-bold px-2 py-1 rounded-md">
+                        Shift 3 • {{ (factory?.shift3_start_time || '00:00').replace(':', '.') }} - {{ (factory?.shift3_end_time || '08:00').replace(':', '.') }}
+                    </span>
                     <span class="bg-slate-50 text-slate-500 border border-slate-200 text-[10px] font-bold px-2 py-1 rounded-md">Libur</span>
                 </div>
             </div>

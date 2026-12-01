@@ -1,7 +1,6 @@
 <script setup>
 import { Link, usePage } from '@inertiajs/vue3';
 import { ref, computed, watch } from 'vue';
-import { currentEmployee } from '@/stores/appState.js';
 
 const props = defineProps({
     title: {
@@ -15,20 +14,15 @@ const mobileMenuOpen = ref(false);
 const mainContentRef = ref(null);
 
 const authUser = computed(() => page.props.auth?.user);
-const currentEmployeeData = computed(() => {
-    if (authUser.value) {
-        return {
-            id: authUser.value.nik || 'EMP',
-            username: authUser.value.username,
-            name: authUser.value.name,
-            division: authUser.value.employee_profile?.division || 'Produksi',
-            initials: authUser.value.avatar || 'EM',
-            isActive: authUser.value.is_active,
-            avatarBg: 'bg-blue-100 text-blue-700',
-        };
-    }
-    return currentEmployee.value || {};
-});
+const currentEmployeeData = computed(() => ({
+    id: authUser.value?.nik || 'EMP',
+    username: authUser.value?.username,
+    name: authUser.value?.name || 'Karyawan',
+    division: authUser.value?.employee_profile?.division || 'Produksi',
+    initials: authUser.value?.avatar || 'EM',
+    isActive: authUser.value ? authUser.value.is_active : true,
+    avatarBg: 'bg-blue-100 text-blue-700',
+}));
 
 const navigation = [
     { 

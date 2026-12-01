@@ -1,11 +1,6 @@
 <script setup>
 import { Head, Link, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
-import { 
-    currentEmployee, 
-    todayEmployeeAttendance, 
-    payrollAdjustments 
-} from '@/stores/appState.js';
 
 const props = defineProps({
     todaySchedule: Object,
@@ -13,7 +8,6 @@ const props = defineProps({
     pointsSummary: Object,
     leaderboard: Array,
     topEmployee: Object,
-    payrollSummary: Object,
 });
 
 const page = usePage();
@@ -21,38 +15,17 @@ const authUser = computed(() => page.props.auth?.user);
 
 const employee = computed(() => {
     const user = authUser.value;
-    const emp = currentEmployee.value || {};
-    const isActive = user ? user.is_active : emp.isActive !== false;
-
-    // Use backend props if provided, otherwise compute from local state
-    const pts = props.pointsSummary?.totalPoints ?? (isActive ? (emp.points || 270) : 0);
-    const targetRewardPoints = props.pointsSummary?.targetPoints ?? 900;
-    const remainingPoints = Math.max(0, targetRewardPoints - pts);
-
-    const totalSalary = props.payrollSummary?.netSalary ?? (isActive ? 540000 : 0);
-
-    const name = user ? user.name : emp.name || 'Karyawan';
-    const division = user ? (user.employee_profile?.division || 'Produksi') : emp.division || 'Produksi';
-    const id = user ? user.nik : emp.id || 'PRD-001';
-
-    const clockIn = props.attendanceStatus?.timeIn ?? (todayEmployeeAttendance.value?.timeIn || '—');
-    const todayStatus = props.attendanceStatus?.status ?? (todayEmployeeAttendance.value?.status || 'Belum presensi');
+    const isActive = user ? user.is_active : false;
+    const name = user?.name || 'Karyawan';
+    const division = user?.employee_profile?.division || 'Produksi';
+    const id = user?.nik || '-';
 
     return {
         isActive,
         id,
         name: name.split(' ')[0],
-        fullName: name,
         division,
-        points: pts,
-        targetRewardPoints,
-        remainingPoints,
-        rewardAmount: 'Rp250.000',
-        runningSalary: isActive ? `Rp ${Number(totalSalary).toLocaleString('id-ID')}` : 'Rp 0 (Ditangguhkan)',
-        todayClockIn: isActive ? clockIn : '—',
-        todayStatus: isActive ? todayStatus : 'Akun Nonaktif',
         period: new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }),
-        initials: user ? (user.avatar || name.substring(0, 2).toUpperCase()) : (emp.initials || 'EM'),
     };
 });
 
@@ -65,7 +38,7 @@ const topEmployees = computed(() => {
 </script>
 
 <template>
-    <Head title="Dashboard Karyawan - Premium Es Kristal" />
+    <Head title="Dashboard Karyawan" />
 
     <div class="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
             
@@ -130,12 +103,12 @@ const topEmployees = computed(() => {
                     <div>
                         <div class="flex items-center gap-2 mb-1.5 text-slate-900">
                             <svg class="w-5 h-5 text-slate-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"></path></svg>
-                            <h3 class="text-sm font-bold text-slate-900">Poin & gaji saya</h3>
+                            <h3 class="text-sm font-bold text-slate-900">Reward poin saya</h3>
                         </div>
-                        <p class="text-xs text-slate-500">Rincian reward poin dan estimasi slip gaji.</p>
+                        <p class="text-xs text-slate-500">Rincian reward poin kehadiran berjalan anda.</p>
                     </div>
                     <Link href="/employee/payroll" class="mt-5 text-xs font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
-                        <span>Lihat Rincian Gaji</span>
+                        <span>Lihat Rincian Poin</span>
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
                     </Link>
                 </div>

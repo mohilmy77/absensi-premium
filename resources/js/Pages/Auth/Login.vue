@@ -25,6 +25,7 @@ const form = useForm({
 const selectRole = (role) => {
     selectedRole.value = role;
     form.role = role;
+    form.clearErrors();
     errorMessage.value = '';
     form.email = '';
     form.password = '';
@@ -33,6 +34,12 @@ const selectRole = (role) => {
 const handleForgotPassword = () => {
     alert('Silakan hubungi admin untuk reset password.');
     errorMessage.value = 'Silakan hubungi admin untuk reset password.';
+};
+
+const handleAdminForgotPassword = () => {
+    const msg = 'Fitur reset password via email dinonaktifkan. Silakan ubah password melalui menu Profil Admin atau hubungi pengelola sistem.';
+    alert(msg);
+    errorMessage.value = msg;
 };
 
 const submit = () => {
@@ -209,10 +216,13 @@ const submit = () => {
                             <div class="flex items-center justify-between mb-1.5">
                                 <label for="password" class="block text-xs font-semibold text-slate-700">Kata Sandi</label>
                                 
-                                <!-- Admin: Tetap gunakan fungsi lupa password dengan mengirim link reset -->
-                                <a v-if="selectedRole === 'admin'" :href="route('password.request')" class="text-[11px] font-semibold text-blue-600 hover:text-blue-700 transition-colors hover:underline">
+                                <!-- Admin: Link reset password jika aktif, atau info jika rute dinonaktifkan -->
+                                <a v-if="selectedRole === 'admin' && canResetPassword" :href="route('password.request')" class="text-[11px] font-semibold text-blue-600 hover:text-blue-700 transition-colors hover:underline">
                                     Lupa kata sandi?
                                 </a>
+                                <button v-else-if="selectedRole === 'admin'" type="button" @click="handleAdminForgotPassword" class="text-[11px] font-semibold text-blue-600 hover:text-blue-700 transition-colors hover:underline cursor-pointer">
+                                    Lupa kata sandi?
+                                </button>
 
                                 <!-- Karyawan: Alert 'silakan hubungi admin untuk reset password' -->
                                 <button v-else type="button" @click="handleForgotPassword" class="text-[11px] font-semibold text-blue-600 hover:text-blue-700 transition-colors hover:underline cursor-pointer">

@@ -1,13 +1,21 @@
 <script setup>
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
-import { 
-    currentEmployee, 
-    factorySettings, 
-    todayEmployeeAttendance, 
-    calculateDistanceMeters,
-    saveFactoryGeofence
-} from '@/stores/appState.js';
+
+const calculateDistanceMeters = (lat1, lon1, lat2, lon2) => {
+    const R = 6371e3;
+    const phi1 = (lat1 * Math.PI) / 180;
+    const phi2 = (lat2 * Math.PI) / 180;
+    const deltaPhi = ((lat2 - lat1) * Math.PI) / 180;
+    const deltaLambda = ((lon2 - lon1) * Math.PI) / 180;
+
+    const a =
+        Math.sin(deltaPhi / 2) * Math.sin(deltaPhi / 2) +
+        Math.cos(phi1) * Math.cos(phi2) * Math.sin(deltaLambda / 2) * Math.sin(deltaLambda / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+    return Math.round(R * c);
+};
 
 const props = defineProps({
     factory: Object,
@@ -17,17 +25,12 @@ const props = defineProps({
 
 const page = usePage();
 const authUser = computed(() => page.props.auth?.user);
-const activeEmployee = computed(() => {
-    if (authUser.value) {
-        return {
-            id: authUser.value.nik,
-            name: authUser.value.name,
-            division: authUser.value.employee_profile?.division || 'Produksi',
-            isActive: authUser.value.is_active,
-        };
-    }
-    return currentEmployee.value || {};
-});
+const activeEmployee = computed(() => ({
+    id: authUser.value?.nik,
+    name: authUser.value?.name,
+    division: authUser.value?.employee_profile?.division || 'Produksi',
+    isActive: authUser.value?.is_active ?? false,
+}));
 
 // Live Clock in WITA (Gorontalo Timezone)
 const currentTime = ref('');
@@ -206,44 +209,32 @@ const currentCoords = ref(null);
 const locationMessage = ref('Lokasi belum diperiksa');
 const locationSubMessage = ref('Klik tombol "Periksa Lokasi GPS" di bawah untuk memverifikasi area.');
 
-const activeFactory = computed(() => {
-    if (props.factory) {
-        return {
-            name: props.factory.factory_name,
-            address: 'Kota Gorontalo, Gorontalo (WITA)',
-            lat: Number(props.factory.latitude),
-            lng: Number(props.factory.longitude),
-            radius: Number(props.factory.radius_meters),
-            shift1_start_time: props.factory.shift1_start_time ? props.factory.shift1_start_time.substring(0, 5) : '08:00',
-            shift1_end_time: props.factory.shift1_end_time ? props.factory.shift1_end_time.substring(0, 5) : '17:00',
-            shift2_start_time: props.factory.shift2_start_time ? props.factory.shift2_start_time.substring(0, 5) : '16:00',
-            shift2_end_time: props.factory.shift2_end_time ? props.factory.shift2_end_time.substring(0, 5) : '00:00',
-            shift3_start_time: props.factory.shift3_start_time ? props.factory.shift3_start_time.substring(0, 5) : '00:00',
-            shift3_end_time: props.factory.shift3_end_time ? props.factory.shift3_end_time.substring(0, 5) : '08:00',
-            checkin_early_minutes: Number(props.factory.checkin_early_minutes ?? 30),
-            checkin_late_minutes: Number(props.factory.checkin_late_minutes ?? 60),
-            checkout_early_minutes: Number(props.factory.checkout_early_minutes ?? 30),
-            checkout_late_minutes: Number(props.factory.checkout_late_minutes ?? 60),
-        };
-    }
-    return {
-        ...factorySettings.value,
-        shift1_start_time: factorySettings.value.shift1_start_time || '08:00',
-        shift1_end_time: factorySettings.value.shift1_end_time || '17:00',
-        shift2_start_time: factorySettings.value.shift2_start_time || '16:00',
-        shift2_end_time: factorySettings.value.shift2_end_time || '00:00',
-        shift3_start_time: factorySettings.value.shift3_start_time || '00:00',
-        shift3_end_time: factorySettings.value.shift3_end_time || '08:00',
-        checkin_early_minutes: Number(factorySettings.value.checkin_early_minutes ?? 30),
-        checkin_late_minutes: Number(factorySettings.value.checkin_late_minutes ?? 60),
-        checkout_early_minutes: Number(factorySettings.value.checkout_early_minutes ?? 30),
-        checkout_late_minutes: Number(factorySettings.value.checkout_late_minutes ?? 60),
-    };
-});
+const activeFactory = computed(() => ({
+    name: props.factory?.factory_name || 'Pabrik Premium Es Kristal Gorontalo',
+    address: 'Kota Gorontalo, Gorontalo (WITA)',
+    lat: Number(props.factory?.latitude ?? 0.557914),
+    lng: Number(props.factory?.longitude ?? 123.055948),
+    radius: Number(props.factory?.radius_meters ?? 100),
+    shift1_start_time: props.factory?.shift1_start_time ? props.factory.shift1_start_time.substring(0, 5) : '08:00',
+    shift1_end_time: props.factory?.shift1_end_time ? props.factory.shift1_end_time.substring(0, 5) : '17:00',
+    shift2_start_time: props.factory?.shift2_start_time ? props.factory.shift2_start_time.substring(0, 5) : '16:00',
+    shift2_end_time: props.factory?.shift2_end_time ? props.factory.shift2_end_time.substring(0, 5) : '00:00',
+    shift3_start_time: props.factory?.shift3_start_time ? props.factory.shift3_start_time.substring(0, 5) : '00:00',
+    shift3_end_time: props.factory?.shift3_end_time ? props.factory.shift3_end_time.substring(0, 5) : '08:00',
+    checkin_early_minutes: Number(props.factory?.checkin_early_minutes ?? 30),
+    checkin_late_minutes: Number(props.factory?.checkin_late_minutes ?? 60),
+    checkout_early_minutes: Number(props.factory?.checkout_early_minutes ?? 30),
+    checkout_late_minutes: Number(props.factory?.checkout_late_minutes ?? 60),
+}));
 
 const checkLocation = () => {
     if (!activeEmployee.value?.isActive) {
         alert('Akun Anda berstatus Nonaktif. Presensi dinonaktifkan oleh administrator.');
+        return;
+    }
+
+    if (isMarkedAbsentToday.value) {
+        alert(`Anda sudah tercatat ${todayAttendance.value.status} oleh admin hari ini, sehingga tidak dapat melakukan absensi hari ini. Silakan absen kembali di hari berikutnya.`);
         return;
     }
 
@@ -331,6 +322,11 @@ const capturedPhoto = ref(null);
 const startCamera = async () => {
     if (!activeEmployee.value?.isActive) {
         triggerToast('Akun Anda berstatus Nonaktif.');
+        return;
+    }
+
+    if (isMarkedAbsentToday.value) {
+        triggerToast(`Anda sudah tercatat ${todayAttendance.value.status} hari ini.`);
         return;
     }
 
@@ -465,12 +461,14 @@ const retakePhoto = () => {
 };
 
 // --- ATTENDANCE ACTIONS ---
-const todayAttendance = computed(() => {
-    return props.todayAttendance || todayEmployeeAttendance.value;
-});
+const todayAttendance = computed(() => props.todayAttendance || null);
 
 const hasCheckedIn = computed(() => {
     return todayAttendance.value && todayAttendance.value.timeIn && todayAttendance.value.timeIn !== '-';
+});
+
+const isMarkedAbsentToday = computed(() => {
+    return ['Sakit', 'Izin', 'Alpa', 'Cuti'].includes(todayAttendance.value?.status);
 });
 
 const hasCheckedOut = computed(() => {
@@ -478,6 +476,7 @@ const hasCheckedOut = computed(() => {
 });
 
 const attendanceStatusBadge = computed(() => {
+    if (isMarkedAbsentToday.value) return todayAttendance.value.status;
     if (hasCheckedOut.value) return 'Sudah pulang';
     if (hasCheckedIn.value) return 'Sudah masuk';
     return 'Belum masuk';
@@ -486,6 +485,10 @@ const attendanceStatusBadge = computed(() => {
 const doClockIn = () => {
     if (!activeEmployee.value?.isActive) {
         alert('Akun Anda dinonaktifkan oleh administrator. Anda tidak dapat melakukan absensi.');
+        return;
+    }
+    if (isMarkedAbsentToday.value) {
+        alert(`Anda sudah tercatat ${todayAttendance.value.status} oleh admin hari ini, sehingga tidak dapat melakukan absensi hari ini. Silakan absen kembali di hari berikutnya.`);
         return;
     }
     if (hasCheckedIn.value) {
@@ -570,7 +573,7 @@ const doClockOut = () => {
 </script>
 
 <template>
-    <Head title="Catat Absensi - Premium Es Kristal" />
+    <Head title="Catat Absensi" />
 
     <div class="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
             
@@ -595,6 +598,17 @@ const doClockOut = () => {
                 </div>
             </div>
 
+            <!-- Marked Absent by Admin Banner -->
+            <div v-else-if="isMarkedAbsentToday" class="p-4 sm:p-5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-3.5 shadow-xs">
+                <div class="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center shrink-0 text-amber-700 font-bold text-base">!</div>
+                <div>
+                    <h4 class="font-bold text-sm text-amber-900">Status Kehadiran Hari Ini: {{ todayAttendance.status }}</h4>
+                    <p class="text-xs text-amber-800 mt-1 leading-relaxed">
+                        Admin telah mencatat status ketidakhadiran Anda ({{ todayAttendance.status }}) untuk hari ini. Anda tidak dapat melakukan absensi hari ini dan dapat kembali melakukan presensi di hari berikutnya.
+                    </p>
+                </div>
+            </div>
+
             <!-- Page Header -->
             <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div>
@@ -607,7 +621,7 @@ const doClockOut = () => {
 
             <!-- Main Attendance Card -->
             <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 md:p-8 max-w-4xl shadow-xs"
-                :class="!activeEmployee?.isActive ? 'opacity-70 pointer-events-none select-none' : ''">
+                :class="(!activeEmployee?.isActive || isMarkedAbsentToday) ? 'opacity-70 pointer-events-none select-none' : ''">
                 
                 <!-- Card Header -->
                 <div class="flex items-start justify-between mb-4">
@@ -622,9 +636,10 @@ const doClockOut = () => {
                     </div>
                     <span class="text-xs font-semibold px-2.5 py-1 rounded-md border"
                         :class="{
-                            'bg-emerald-50 text-emerald-700 border-emerald-200': hasCheckedOut,
-                            'bg-sky-50 text-sky-700 border-sky-200': hasCheckedIn && !hasCheckedOut,
-                            'bg-amber-50 text-amber-700 border-amber-200': !hasCheckedIn,
+                            'bg-rose-50 text-rose-700 border-rose-200': isMarkedAbsentToday,
+                            'bg-emerald-50 text-emerald-700 border-emerald-200': !isMarkedAbsentToday && hasCheckedOut,
+                            'bg-sky-50 text-sky-700 border-sky-200': !isMarkedAbsentToday && hasCheckedIn && !hasCheckedOut,
+                            'bg-amber-50 text-amber-700 border-amber-200': !isMarkedAbsentToday && !hasCheckedIn,
                         }">
                         {{ attendanceStatusBadge }}
                     </span>

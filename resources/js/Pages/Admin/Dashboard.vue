@@ -1,7 +1,6 @@
 <script setup>
 import { Head, Link } from '@inertiajs/vue3';
 import { ref, computed } from 'vue';
-import { attendanceRecords, employees } from '@/stores/appState.js';
 
 const props = defineProps({
     factory: { type: Object, default: () => ({}) },
@@ -19,48 +18,15 @@ const searchQuery = ref('');
 const selectedDivision = ref('Semua divisi');
 const divisions = ['Semua divisi', 'Produksi', 'Kasir', 'Supervisor', 'Driver'];
 
-const recentAttendances = computed(() => {
-    if (props.todayRecords && props.todayRecords.length > 0) {
-        return props.todayRecords;
-    }
-    return attendanceRecords.value;
-});
+const recentAttendances = computed(() => props.todayRecords || []);
 
-const activeEmployeesCount = computed(() => {
-    if (props.stats && props.stats.activeEmployees !== undefined) {
-        return props.stats.activeEmployees;
-    }
-    return employees.value.filter(e => e.isActive).length;
-});
+const activeEmployeesCount = computed(() => props.stats?.activeEmployees ?? 0);
 
-// Dynamic Metrics from backend stats or store fallback
-const countHadir = computed(() => {
-    if (props.stats && props.stats.hadirToday !== undefined) {
-        return props.stats.hadirToday;
-    }
-    return recentAttendances.value.filter(r => r.status === 'Tepat waktu' || r.status === 'Terlambat').length;
-});
-
-const countTerlambat = computed(() => {
-    if (props.stats && props.stats.terlambat !== undefined) {
-        return props.stats.terlambat;
-    }
-    return recentAttendances.value.filter(r => r.status === 'Terlambat').length;
-});
-
-const countIzinSakit = computed(() => {
-    if (props.stats && props.stats.izinSakit !== undefined) {
-        return props.stats.izinSakit;
-    }
-    return recentAttendances.value.filter(r => r.status && (r.status.includes('Izin') || r.status.includes('Sakit') || r.status === 'Cuti')).length;
-});
-
-const countAlpa = computed(() => {
-    if (props.stats && props.stats.alpa !== undefined) {
-        return props.stats.alpa;
-    }
-    return recentAttendances.value.filter(r => r.status === 'Alpa').length;
-});
+// Dynamic Metrics from backend stats
+const countHadir = computed(() => props.stats?.hadirToday ?? 0);
+const countTerlambat = computed(() => props.stats?.terlambat ?? 0);
+const countIzinSakit = computed(() => props.stats?.izinSakit ?? 0);
+const countAlpa = computed(() => props.stats?.alpa ?? 0);
 
 const todayFormatted = computed(() => {
     try {
@@ -90,20 +56,7 @@ const topEmployees = computed(() => {
     return [];
 });
 
-const weeklyTrendList = computed(() => {
-    if (props.weeklyTrend && props.weeklyTrend.length > 0) {
-        return props.weeklyTrend;
-    }
-    return [
-        { dayLabel: 'Sen, 5', tepatWaktu: 8, terlambat: 2, alpa: 1, isToday: false },
-        { dayLabel: 'Sel, 6', tepatWaktu: 9, terlambat: 1, alpa: 0, isToday: false },
-        { dayLabel: 'Rab, 7', tepatWaktu: 7, terlambat: 3, alpa: 1, isToday: false },
-        { dayLabel: 'Kam, 8', tepatWaktu: 10, terlambat: 1, alpa: 0, isToday: false },
-        { dayLabel: 'Jum, 9', tepatWaktu: 8, terlambat: 2, alpa: 0, isToday: false },
-        { dayLabel: 'Sab, 10', tepatWaktu: 6, terlambat: 0, alpa: 2, isToday: false },
-        { dayLabel: 'Min, 11', tepatWaktu: 5, terlambat: 1, alpa: 1, isToday: true },
-    ];
-});
+const weeklyTrendList = computed(() => props.weeklyTrend || []);
 
 const maxTrendCount = computed(() => {
     const maxVal = Math.max(
@@ -113,16 +66,7 @@ const maxTrendCount = computed(() => {
     return maxVal > 0 ? maxVal : 10;
 });
 
-const shiftOperationsList = computed(() => {
-    if (props.shiftOperations && props.shiftOperations.length > 0) {
-        return props.shiftOperations;
-    }
-    return [
-        { name: 'Shift 1', time: '08.00 - 17.00 WITA', status: 'Berlangsung', scheduledCount: 8, attendedCount: 5, percent: 62.5, color: 'blue' },
-        { name: 'Shift 2', time: '16.00 - 00.00 WITA', status: 'Berikutnya', scheduledCount: 2, attendedCount: 0, percent: 0, color: 'amber' },
-        { name: 'Shift 3', time: '00.00 - 08.00 WITA', status: 'Selesai', scheduledCount: 2, attendedCount: 2, percent: 100, color: 'indigo' },
-    ];
-});
+const shiftOperationsList = computed(() => props.shiftOperations || []);
 
 const metrics = computed(() => [
     { title: 'Karyawan hadir', value: countHadir.value, sub: 'karyawan', trend: 'Tercatat hadir hari ini', trendUp: true, icon: 'M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z', bg: 'bg-blue-50', text: 'text-blue-600' },
@@ -193,23 +137,10 @@ const filteredAttendances = computed(() => {
         return matchName && matchDiv;
     });
 });
-
-const downloadReport = () => {
-    const headers = ['ID,Username,Nama,Divisi,Shift,Jam Masuk,Status,Poin'];
-    const rows = filteredAttendances.value.map(r => `"${r.employeeId || r.id}","${r.username || ''}","${r.name}","${r.division}","${r.shift}","${r.timeIn}","${r.status}","${r.points}"`);
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers, ...rows].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', 'laporan_dashboard_absensi.csv');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-};
 </script>
 
 <template>
-    <Head title="Dashboard" />
+    <Head title="Dashboard Admin" />
 
     <div class="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto w-full space-y-6">
             
@@ -563,17 +494,23 @@ const downloadReport = () => {
                         <div class="flex justify-between items-center">
                             <span class="text-slate-500">Titik Koordinat:</span>
                             <div class="flex items-center gap-2">
-                                <span class="font-mono text-slate-700 font-semibold">{{ Number(selectedPhotoRecord.lat || 0.539716).toFixed(6) }}, {{ Number(selectedPhotoRecord.lng || 123.058278).toFixed(6) }}</span>
-                                <a :href="`https://maps.google.com/?q=${selectedPhotoRecord.lat || 0.539716},${selectedPhotoRecord.lng || 123.058278}`" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:text-blue-800 text-[11px] font-semibold underline inline-flex items-center gap-1">
-                                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
-                                    Buka Maps
-                                </a>
+                                <template v-if="selectedPhotoRecord.lat && selectedPhotoRecord.lng">
+                                    <span class="font-mono text-slate-700 font-semibold">{{ Number(selectedPhotoRecord.lat).toFixed(6) }}, {{ Number(selectedPhotoRecord.lng).toFixed(6) }}</span>
+                                    <a :href="`https://maps.google.com/?q=${selectedPhotoRecord.lat},${selectedPhotoRecord.lng}`" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:text-blue-800 text-[11px] font-semibold underline inline-flex items-center gap-1">
+                                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
+                                        Buka Maps
+                                    </a>
+                                </template>
+                                <span v-else-if="props.factory?.latitude && props.factory?.longitude" class="font-mono text-slate-700 font-semibold">
+                                    {{ Number(props.factory.latitude).toFixed(6) }}, {{ Number(props.factory.longitude).toFixed(6) }}
+                                </span>
+                                <span v-else class="text-slate-400">-</span>
                             </div>
                         </div>
                         <div class="flex justify-between items-center">
                             <span class="text-slate-500">Jarak ke Pabrik:</span>
                             <span class="font-bold text-emerald-600">
-                                {{ selectedPhotoRecord.distanceMeters ? `${selectedPhotoRecord.distanceMeters} meter (Di dalam radius 100m)` : 'Terverifikasi dalam radius pabrik' }}
+                                {{ selectedPhotoRecord.distanceMeters || selectedPhotoRecord.distance ? `${selectedPhotoRecord.distanceMeters || selectedPhotoRecord.distance} meter (Di dalam radius ${props.factory?.radius_meters ?? 100}m)` : 'Terverifikasi dalam radius pabrik' }}
                             </span>
                         </div>
                     </div>

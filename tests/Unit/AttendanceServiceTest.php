@@ -215,4 +215,34 @@ class AttendanceServiceTest extends TestCase
         $this->assertTrue($this->service->isWithinCheckoutShiftWindow($sat0900, '00:00', '08:00', 30, 60));
         $this->assertFalse($this->service->isWithinCheckoutShiftWindow($sat0905, '00:00', '08:00', 30, 60));
     }
+
+    public function test_custom_lateness_and_points_rules(): void
+    {
+        $rules = [
+            'ontime_tolerance_minutes' => 10,
+            'late_tier1_max_minutes' => 20,
+            'late_tier2_max_minutes' => 40,
+            'late_tier3_max_minutes' => 50,
+            'late_penalty_amount' => 40000,
+            'ontime_points' => 50,
+            'late_tier1_points' => 35,
+            'late_tier2_points' => 15,
+            'late_tier3_points' => 5,
+            'late_penalty_points' => 1,
+        ];
+
+        $resOntime = $this->service->calculatePointsAndPenalty('08:00:00', Carbon::parse('2026-11-20 08:10:00'), $rules);
+        $this->assertEquals('Tepat waktu', $resOntime['status']);
+        $this->assertEquals(50, $resOntime['points']);
+        $this->assertEquals(0.00, $resOntime['penalty']);
+
+        $resTier1 = $this->service->calculatePointsAndPenalty('08:00:00', Carbon::parse('2026-11-20 08:18:00'), $rules);
+        $this->assertEquals('Terlambat (11-20 mnt)', $resTier1['status']);
+        $this->assertEquals(35, $resTier1['points']);
+
+        $resPenalty = $this->service->calculatePointsAndPenalty('08:00:00', Carbon::parse('2026-11-20 08:55:00'), $rules);
+        $this->assertEquals('Terlambat (>50 mnt)', $resPenalty['status']);
+        $this->assertEquals(1, $resPenalty['points']);
+        $this->assertEquals(40000.00, $resPenalty['penalty']);
+    }
 }

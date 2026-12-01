@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\FactorySetting;
 use App\Models\ShiftSchedule;
 use App\Models\User;
 use Carbon\Carbon;
@@ -25,6 +26,8 @@ class ScheduleController extends Controller
     {
         $user = $request->user();
         $startOfWeek = Carbon::now('Asia/Makassar')->startOfWeek();
+        $factory = FactorySetting::current();
+        $defaultShift1 = $factory->getShiftTimes('Shift 1');
 
         $weekDays = [];
         for ($i = 0; $i < 7; $i++) {
@@ -33,14 +36,17 @@ class ScheduleController extends Controller
                 ->whereDate('date', $date->toDateString())
                 ->first();
 
+            $shiftName = $schedule?->shift_name ?? 'Shift 1';
+            $shiftTimes = $shiftName === 'Libur' ? null : $factory->getShiftTimes($shiftName);
+
             $weekDays[] = [
                 'date' => $date->toDateString(),
                 'dayName' => $date->translatedFormat('l'),
                 'formattedDate' => $date->format('d M'),
                 'isToday' => $date->isToday(),
-                'shiftName' => $schedule?->shift_name ?? 'Shift 1',
-                'startTime' => $schedule?->start_time ? substr($schedule->start_time, 0, 5) : '08:00',
-                'endTime' => $schedule?->end_time ? substr($schedule->end_time, 0, 5) : '17:00',
+                'shiftName' => $shiftName,
+                'startTime' => $schedule?->start_time ? substr($schedule->start_time, 0, 5) : ($shiftTimes['start'] ?? $defaultShift1['start']),
+                'endTime' => $schedule?->end_time ? substr($schedule->end_time, 0, 5) : ($shiftTimes['end'] ?? $defaultShift1['end']),
             ];
         }
 
@@ -95,10 +101,22 @@ class ScheduleController extends Controller
             ];
         }
 
+        $factory = \App\Models\FactorySetting::current();
+        $todayWeekStart = Carbon::now('Asia/Makassar')->startOfWeek()->toDateString();
+
         return Inertia::render('Admin/Schedule', [
             'dates' => $dates,
             'matrix' => $matrix,
             'currentStart' => $startOfWeek->toDateString(),
+            'todayWeekStart' => $todayWeekStart,
+            'factory' => [
+                'shift1_start_time' => substr($factory->shift1_start_time ?? '08:00', 0, 5),
+                'shift1_end_time' => substr($factory->shift1_end_time ?? '17:00', 0, 5),
+                'shift2_start_time' => substr($factory->shift2_start_time ?? '16:00', 0, 5),
+                'shift2_end_time' => substr($factory->shift2_end_time ?? '00:00', 0, 5),
+                'shift3_start_time' => substr($factory->shift3_start_time ?? '00:00', 0, 5),
+                'shift3_end_time' => substr($factory->shift3_end_time ?? '08:00', 0, 5),
+            ],
         ]);
     }
 

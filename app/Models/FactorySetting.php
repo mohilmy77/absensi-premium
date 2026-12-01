@@ -29,6 +29,19 @@ class FactorySetting extends Model
         'checkin_late_minutes',
         'checkout_early_minutes',
         'checkout_late_minutes',
+        'ontime_tolerance_minutes',
+        'late_tier1_max_minutes',
+        'late_tier2_max_minutes',
+        'late_tier3_max_minutes',
+        'late_penalty_amount',
+        'ontime_points',
+        'late_tier1_points',
+        'late_tier2_points',
+        'late_tier3_points',
+        'late_penalty_points',
+        'alpa_penalty_amount',
+        'izin_sakit_no_attachment_penalty',
+        'izin_sakit_with_attachment_penalty',
     ];
 
     /**
@@ -46,6 +59,19 @@ class FactorySetting extends Model
             'checkin_late_minutes' => 'integer',
             'checkout_early_minutes' => 'integer',
             'checkout_late_minutes' => 'integer',
+            'ontime_tolerance_minutes' => 'integer',
+            'late_tier1_max_minutes' => 'integer',
+            'late_tier2_max_minutes' => 'integer',
+            'late_tier3_max_minutes' => 'integer',
+            'late_penalty_amount' => 'decimal:2',
+            'ontime_points' => 'integer',
+            'late_tier1_points' => 'integer',
+            'late_tier2_points' => 'integer',
+            'late_tier3_points' => 'integer',
+            'late_penalty_points' => 'integer',
+            'alpa_penalty_amount' => 'decimal:2',
+            'izin_sakit_no_attachment_penalty' => 'decimal:2',
+            'izin_sakit_with_attachment_penalty' => 'decimal:2',
         ];
     }
 
@@ -69,6 +95,19 @@ class FactorySetting extends Model
             'checkin_late_minutes' => 60,
             'checkout_early_minutes' => 30,
             'checkout_late_minutes' => 60,
+            'ontime_tolerance_minutes' => 0,
+            'late_tier1_max_minutes' => 15,
+            'late_tier2_max_minutes' => 30,
+            'late_tier3_max_minutes' => 60,
+            'late_penalty_amount' => 25000.00,
+            'ontime_points' => 30,
+            'late_tier1_points' => 20,
+            'late_tier2_points' => 10,
+            'late_tier3_points' => 0,
+            'late_penalty_points' => 0,
+            'alpa_penalty_amount' => 100000.00,
+            'izin_sakit_no_attachment_penalty' => 50000.00,
+            'izin_sakit_with_attachment_penalty' => 0.00,
         ]);
 
         // Ensure default values if existing record had nulls before migration
@@ -83,6 +122,19 @@ class FactorySetting extends Model
         if (is_null($factory->checkin_late_minutes)) { $factory->checkin_late_minutes = 60; $updated = true; }
         if (is_null($factory->checkout_early_minutes)) { $factory->checkout_early_minutes = 30; $updated = true; }
         if (is_null($factory->checkout_late_minutes)) { $factory->checkout_late_minutes = 60; $updated = true; }
+        if (is_null($factory->ontime_tolerance_minutes)) { $factory->ontime_tolerance_minutes = 0; $updated = true; }
+        if (is_null($factory->late_tier1_max_minutes)) { $factory->late_tier1_max_minutes = 15; $updated = true; }
+        if (is_null($factory->late_tier2_max_minutes)) { $factory->late_tier2_max_minutes = 30; $updated = true; }
+        if (is_null($factory->late_tier3_max_minutes)) { $factory->late_tier3_max_minutes = 60; $updated = true; }
+        if (is_null($factory->late_penalty_amount)) { $factory->late_penalty_amount = 25000.00; $updated = true; }
+        if (is_null($factory->ontime_points)) { $factory->ontime_points = 30; $updated = true; }
+        if (is_null($factory->late_tier1_points)) { $factory->late_tier1_points = 20; $updated = true; }
+        if (is_null($factory->late_tier2_points)) { $factory->late_tier2_points = 10; $updated = true; }
+        if (is_null($factory->late_tier3_points)) { $factory->late_tier3_points = 0; $updated = true; }
+        if (is_null($factory->late_penalty_points)) { $factory->late_penalty_points = 0; $updated = true; }
+        if (is_null($factory->alpa_penalty_amount)) { $factory->alpa_penalty_amount = 100000.00; $updated = true; }
+        if (is_null($factory->izin_sakit_no_attachment_penalty)) { $factory->izin_sakit_no_attachment_penalty = 50000.00; $updated = true; }
+        if (is_null($factory->izin_sakit_with_attachment_penalty)) { $factory->izin_sakit_with_attachment_penalty = 0.00; $updated = true; }
 
         if ($updated) {
             $factory->save();

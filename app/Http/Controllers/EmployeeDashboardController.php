@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Attendance;
+use App\Models\FactorySetting;
 use App\Models\PayrollRecord;
 use App\Models\ShiftSchedule;
 use App\Models\User;
@@ -24,6 +25,9 @@ class EmployeeDashboardController extends Controller
         $month = $now->month;
         $year = $now->year;
 
+        $factory = FactorySetting::current();
+        $defaultShift1 = $factory->getShiftTimes('Shift 1');
+
         // Today's schedule
         $todaySchedule = ShiftSchedule::where('user_id', $user->id)
             ->whereDate('date', $today)
@@ -41,8 +45,6 @@ class EmployeeDashboardController extends Controller
             ->get();
 
         $totalPoints = $monthAttendances->sum('points_earned');
-        $daysPresent = $monthAttendances->whereNotNull('time_in')->count();
-        $penaltiesTotal = (float) $monthAttendances->sum('penalty_amount');
 
         // Leaderboard: find top 5 employee point earners for current month
         $leaderboard = User::where('role', 'karyawan')
@@ -68,16 +70,12 @@ class EmployeeDashboardController extends Controller
 
         $topEmployee = $leaderboard->first();
 
-        // Current month payroll record
         $payroll = PayrollRecord::where('user_id', $user->id)
             ->where('period_month', $month)
             ->where('period_year', $year)
             ->first();
 
-        $dailyWage = (float) ($user->employeeProfile?->daily_wage ?? 50000.00);
-        $basePay = $payroll ? (float) $payroll->base_pay : ($daysPresent * $dailyWage);
         $rewardBonus = $payroll ? (float) $payroll->reward_bonus : 0.00;
-        $netSalary = $payroll ? (float) $payroll->net_salary : ($basePay + $rewardBonus - $penaltiesTotal);
 
         return Inertia::render('Employee/Dashboard', [
             'todaySchedule' => $todaySchedule ? [
@@ -87,7 +85,7 @@ class EmployeeDashboardController extends Controller
                     : 'Libur',
             ] : [
                 'name' => 'Shift 1',
-                'time' => '08:00 - 17:00 WITA',
+                'time' => $defaultShift1['start'].' - '.$defaultShift1['end'].' WITA',
             ],
             'attendanceStatus' => [
                 'hasCheckedIn' => (bool) ($todayAttendance && $todayAttendance->time_in),
@@ -104,14 +102,6 @@ class EmployeeDashboardController extends Controller
             ],
             'leaderboard' => $leaderboard,
             'topEmployee' => $topEmployee,
-            'payrollSummary' => [
-                'daysPresent' => $daysPresent,
-                'dailyWage' => $dailyWage,
-                'basePay' => $basePay,
-                'rewardBonus' => $rewardBonus,
-                'penaltiesTotal' => $penaltiesTotal,
-                'netSalary' => $netSalary,
-            ],
         ]);
     }
 }

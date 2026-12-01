@@ -31,6 +31,7 @@ class LoginRequest extends FormRequest
         return [
             'email' => ['required', 'string'],
             'password' => ['required', 'string'],
+            'role' => ['nullable', 'string', 'in:admin,karyawan'],
         ];
     }
 
@@ -44,6 +45,7 @@ class LoginRequest extends FormRequest
         $this->ensureIsNotRateLimited();
 
         $loginInput = trim($this->input('email'));
+        $selectedRole = $this->input('role');
 
         // Find user by email, NIK/Employee ID, or username
         $user = User::where('email', $loginInput)
@@ -56,6 +58,18 @@ class LoginRequest extends FormRequest
 
             throw ValidationException::withMessages([
                 'email' => "Kredensial atau ID \"{$loginInput}\" tidak ditemukan dalam sistem.",
+            ]);
+        }
+
+        // Enforce selected login role matches user's actual role
+        if ($selectedRole && $user->role !== $selectedRole) {
+            RateLimiter::hit($this->throttleKey());
+
+            $expectedLabel = $selectedRole === 'admin' ? 'Administrator' : 'Karyawan';
+            $actualLabel = $user->isAdmin() ? 'Administrator' : 'Karyawan';
+
+            throw ValidationException::withMessages([
+                'email' => "Akun ini terdaftar sebagai {$actualLabel}, bukan {$expectedLabel}. Silakan pilih peran {$actualLabel} untuk masuk.",
             ]);
         }
 

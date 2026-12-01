@@ -31,7 +31,7 @@ class EmployeeController extends Controller
                     'email' => $emp->email,
                     'phone' => $emp->phone ?? '-',
                     'division' => $emp->employeeProfile?->division ?? 'Produksi',
-                    'status' => $emp->employeeProfile?->employment_status ?? 'Baru',
+                    'status' => $this->normalizeEmploymentStatus($emp->employeeProfile?->employment_status),
                     'dailyWage' => (float) ($emp->employeeProfile?->daily_wage ?? 50000.00),
                     'basicSalary' => (float) ($emp->employeeProfile?->basic_salary ?? 1500000.00),
                     'joinedDate' => $emp->employeeProfile?->joined_date?->toDateString() ?? '-',
@@ -60,7 +60,7 @@ class EmployeeController extends Controller
             'basic_salary' => ['nullable', 'numeric', 'min:0'],
         ]);
 
-        $employmentStatus = str_contains($request->input('employment_status', 'Baru'), 'Lama') ? 'Lama' : 'Baru';
+        $employmentStatus = $this->normalizeEmploymentStatus($request->input('employment_status'));
         $division = $request->input('division');
         $generatedNik = $this->generateNextNik($division);
 
@@ -116,7 +116,7 @@ class EmployeeController extends Controller
             'basic_salary' => ['nullable', 'numeric', 'min:0'],
         ]);
 
-        $employmentStatus = str_contains($request->input('employment_status', 'Baru'), 'Lama') ? 'Lama' : 'Baru';
+        $employmentStatus = $this->normalizeEmploymentStatus($request->input('employment_status'));
         $oldDivision = $user->employeeProfile?->division;
         $newDivision = $request->input('division');
         $nik = $user->nik;
@@ -245,5 +245,15 @@ class EmployeeController extends Controller
         }
 
         return $username;
+    }
+
+    /**
+     * Normalize employment status label (Tetap / Lama => Tetap, otherwise Baru).
+     */
+    protected function normalizeEmploymentStatus(?string $status): string
+    {
+        $val = (string) ($status ?? '');
+
+        return (str_contains($val, 'Tetap') || str_contains($val, 'Lama')) ? 'Tetap' : 'Baru';
     }
 }

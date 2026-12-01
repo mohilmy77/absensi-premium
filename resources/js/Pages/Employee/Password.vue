@@ -95,7 +95,7 @@ const submitPasswordChange = () => {
 </script>
 
 <template>
-    <Head title="Ganti Password - Absensi Karyawan" />
+    <Head title="Ganti Password" />
 
     <div class="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto w-full space-y-6 font-sans">
         

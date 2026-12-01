@@ -1,7 +1,6 @@
 <script setup>
 import { Head, useForm, usePage } from '@inertiajs/vue3';
 import { ref, computed } from 'vue';
-import { adminProfile, updateAdminProfile } from '@/stores/appState.js';
 
 const props = defineProps({
     profile: Object,
@@ -11,8 +10,8 @@ const page = usePage();
 const authUser = computed(() => page.props.auth?.user);
 
 const currentAdmin = computed(() => {
-    const name = props.profile?.name || authUser.value?.name || adminProfile.value.name;
-    const email = props.profile?.email || authUser.value?.email || adminProfile.value.email;
+    const name = props.profile?.name || authUser.value?.name || 'Administrator Pabrik';
+    const email = props.profile?.email || authUser.value?.email || '';
     const avatar = props.profile?.avatar || authUser.value?.avatar || (name ? name.substring(0, 2).toUpperCase() : 'AD');
     const role = authUser.value?.role === 'admin' ? 'Super Administrator' : 'Administrator';
     return { name, email, avatar, role };
@@ -20,8 +19,8 @@ const currentAdmin = computed(() => {
 
 // Profile Form State
 const profileForm = useForm({
-    name: props.profile?.name || authUser.value?.name || adminProfile.value.name,
-    email: props.profile?.email || authUser.value?.email || adminProfile.value.email,
+    name: props.profile?.name || authUser.value?.name || '',
+    email: props.profile?.email || authUser.value?.email || '',
 });
 
 // Password Form State
@@ -72,10 +71,6 @@ const saveProfile = () => {
     profileForm.put(route('admin.profile.update'), {
         preserveScroll: true,
         onSuccess: () => {
-            updateAdminProfile({
-                name: profileForm.name.trim(),
-                email: profileForm.email.trim(),
-            });
             triggerToast('Informasi profil administrator berhasil diperbarui!');
         },
         onError: (errors) => {

@@ -2,19 +2,29 @@
 
 namespace Tests\Feature;
 
+use App\Models\Attendance;
 use App\Models\User;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use Tests\TestCase;
 
 class PayrollExportTest extends TestCase
 {
+    use DatabaseTransactions;
+
     protected function setUp(): void
     {
         parent::setUp();
+    }
+
+    protected function setUpTraits(): array
+    {
         config([
             'database.default' => 'mysql',
             'database.connections.mysql.database' => 'db_absensi',
         ]);
+
+        return parent::setUpTraits();
     }
 
     public function test_admin_can_export_payroll_excel_with_table_format(): void
@@ -48,10 +58,12 @@ class PayrollExportTest extends TestCase
         $this->assertEquals('NAMA KARYAWAN', $sheet->getCell('B5')->getValue());
         $this->assertEquals('DIVISI', $sheet->getCell('C5')->getValue());
         $this->assertEquals('GAJI POKOK', $sheet->getCell('D5')->getValue());
-        $this->assertEquals('HARI KERJA', $sheet->getCell('E5')->getValue());
-        $this->assertEquals('ABSEN', $sheet->getCell('F5')->getValue());
-        $this->assertEquals('POTONGAN', $sheet->getCell('G5')->getValue());
-        $this->assertEquals('SISA GAJI', $sheet->getCell('H5')->getValue());
+        $this->assertEquals('TUNJANGAN', $sheet->getCell('E5')->getValue());
+        $this->assertEquals('HARI KERJA', $sheet->getCell('F5')->getValue());
+        $this->assertEquals('ABSEN', $sheet->getCell('G5')->getValue());
+        $this->assertEquals('KASBON', $sheet->getCell('H5')->getValue());
+        $this->assertEquals('POTONGAN', $sheet->getCell('I5')->getValue());
+        $this->assertEquals('SISA GAJI', $sheet->getCell('J5')->getValue());
 
         @unlink($tempFile);
     }
@@ -75,7 +87,7 @@ class PayrollExportTest extends TestCase
         $sheet = $spreadsheet->getActiveSheet();
 
         $this->assertEquals('JADWAL SHIFT KERJA KARYAWAN', $sheet->getCell('A1')->getValue());
-        $this->assertEquals('PT. PREMIUM ES KRISTAL GORONTALO', $sheet->getCell('A2')->getValue());
+        $this->assertEquals('PREMIUM ES KRISTAL GORONTALO', $sheet->getCell('A2')->getValue());
         $this->assertEquals('NO', $sheet->getCell('A5')->getValue());
         $this->assertEquals('NIK', $sheet->getCell('B5')->getValue());
         $this->assertEquals('NAMA KARYAWAN', $sheet->getCell('C5')->getValue());
@@ -103,7 +115,7 @@ class PayrollExportTest extends TestCase
         $sheet = $spreadsheet->getActiveSheet();
 
         $this->assertEquals('REKAPITULASI ABSENSI KARYAWAN', $sheet->getCell('A1')->getValue());
-        $this->assertEquals('PT. PREMIUM ES KRISTAL GORONTALO', $sheet->getCell('A2')->getValue());
+        $this->assertEquals('PREMIUM ES KRISTAL GORONTALO', $sheet->getCell('A2')->getValue());
         $this->assertEquals('NO', $sheet->getCell('A5')->getValue());
         $this->assertEquals('NIK', $sheet->getCell('B5')->getValue());
         $this->assertEquals('NAMA KARYAWAN', $sheet->getCell('C5')->getValue());
@@ -139,7 +151,7 @@ class PayrollExportTest extends TestCase
             'month' => 11,
             'year' => 2026,
             'type' => 'kasbon',
-            'title' => 'Kasbon Operasional',
+            'title' => 'Kasbon',
             'amount' => 100000,
         ]);
         $responseKasbon->assertRedirect();
@@ -151,7 +163,7 @@ class PayrollExportTest extends TestCase
             'month' => 11,
             'year' => 2026,
             'type' => 'tunjangan',
-            'title' => 'Tunjangan Transport',
+            'title' => 'Tunjangan',
             'amount' => 150000,
         ]);
         $responseTunjangan->assertRedirect();
@@ -196,5 +208,315 @@ class PayrollExportTest extends TestCase
         $this->assertNotNull($empRecord);
         // Kurnia has Izin with photo uploaded on 2026-11-21, so it must not be counted as absent
         $this->assertEquals(0, $empRecord['daysAbsent']);
+    }
+
+    public function test_pinjaman_potongan_only_includes_late_penalties_and_manual_potongan(): void
+    {
+        $admin = User::where('role', 'admin')->first();
+        // User 16 (Ramdan Ahmad) has Alpa (100k penalty) & Izin without photo (50k penalty) in 2026-11, and 0 Terlambat
+        $responseView = $this->actingAs($admin)->get(route('admin.payroll', [
+            'month' => 11,
+            'year' => 2026,
+        ]));
+        $responseView->assertOk();
+        $records = $responseView->viewData('page')['props']['records'];
+        $ramdan = collect($records)->firstWhere('id', 16);
+
+        $this->assertNotNull($ramdan);
+        $this->assertEquals(0.0, $ramdan['pinjamanPotongan']);
+        $this->assertEquals(2, $ramdan['daysAbsent']);
+        $this->assertGreaterThan(0, $ramdan['absentPotongan']);
+    }
+
+    public function test_employee_cannot_clock_in_when_admin_already_recorded_absence(): void
+    {
+        $employee = User::where('role', 'karyawan')->first();
+        $today = \Carbon\Carbon::now('Asia/Makassar')->toDateString();
+
+        Attendance::updateOrCreate(
+            ['user_id' => $employee->id, 'date' => $today],
+            [
+                'time_in' => null,
+                'status' => 'Sakit',
+                'points_earned' => 0,
+                'penalty_amount' => 0,
+            ]
+        );
+
+        $response = $this->actingAs($employee)->post(route('employee.attendance.store'), [
+            'latitude' => 0.557914,
+            'longitude' => 123.055948,
+            'photo' => 'data:image/jpeg;base64,' . base64_encode('test'),
+            'is_mock' => true,
+        ]);
+
+        $response->assertSessionHasErrors('message');
+    }
+
+    public function test_current_period_vs_past_period_slip_base_pay(): void
+    {
+        $admin = User::where('role', 'admin')->first();
+        $now = \Carbon\Carbon::now('Asia/Makassar');
+
+        // Current period
+        $currResp = $this->actingAs($admin)->get(route('admin.payroll', [
+            'month' => $now->month,
+            'year' => $now->year,
+        ]));
+        $currResp->assertOk();
+        $currProps = $currResp->viewData('page')['props'];
+        $this->assertTrue($currProps['isCurrentPeriod']);
+        $firstCurr = $currProps['records'][0];
+        $this->assertEquals(
+            (float) ($firstCurr['basePay'] + $firstCurr['tunjangan'] + $firstCurr['rewardBonus']),
+            (float) $firstCurr['jumlahGaji']
+        );
+
+        // Past period (Nov 2026 when current is Dec 2026)
+        $prevDate = $now->copy()->subMonth();
+        $prevResp = $this->actingAs($admin)->get(route('admin.payroll', [
+            'month' => $prevDate->month,
+            'year' => $prevDate->year,
+        ]));
+        $prevResp->assertOk();
+        $prevProps = $prevResp->viewData('page')['props'];
+        $this->assertFalse($prevProps['isCurrentPeriod']);
+        $firstPrev = $prevProps['records'][0];
+        $this->assertEquals(
+            (float) ($firstPrev['monthlyBaseSalary'] + $firstPrev['tunjangan'] + $firstPrev['rewardBonus']),
+            (float) $firstPrev['jumlahGaji']
+        );
+    }
+
+    public function test_login_strictly_enforces_selected_role(): void
+    {
+        $admin = User::where('role', 'admin')->first();
+        $employee = User::where('role', 'karyawan')->first();
+
+        // Employee credential with admin role selected -> blocked
+        $respEmpAsAdmin = $this->post(route('login'), [
+            'email' => $employee->nik,
+            'password' => 'password',
+            'role' => 'admin',
+        ]);
+        $respEmpAsAdmin->assertSessionHasErrors('email');
+        $this->assertGuest();
+
+        // Admin credential with karyawan role selected -> blocked
+        $respAdminAsEmp = $this->post(route('login'), [
+            'email' => $admin->email,
+            'password' => 'admin123',
+            'role' => 'karyawan',
+        ]);
+        $respAdminAsEmp->assertSessionHasErrors('email');
+        $this->assertGuest();
+    }
+
+    public function test_manual_attendance_uses_configured_absence_penalties(): void
+    {
+        $admin = User::where('role', 'admin')->first();
+        $employee = User::where('role', 'karyawan')->where('is_active', true)->first();
+        $factory = \App\Models\FactorySetting::current();
+        $factory->update([
+            'alpa_penalty_amount' => 125000,
+            'izin_sakit_no_attachment_penalty' => 75000,
+            'izin_sakit_with_attachment_penalty' => 15000,
+        ]);
+
+        $testDate = '2026-12-28';
+        Attendance::where('user_id', $employee->id)->whereDate('date', $testDate)->delete();
+
+        $this->actingAs($admin)->post(route('admin.manual.store'), [
+            'user_id' => $employee->id,
+            'status' => 'Alpa',
+            'date' => $testDate,
+        ])->assertRedirect();
+
+        $attAlpa = Attendance::where('user_id', $employee->id)->whereDate('date', $testDate)->first();
+        $this->assertNotNull($attAlpa);
+        $this->assertEquals(125000.0, (float) $attAlpa->penalty_amount);
+
+        $testDate2 = '2026-12-29';
+        Attendance::where('user_id', $employee->id)->whereDate('date', $testDate2)->delete();
+
+        $this->actingAs($admin)->post(route('admin.manual.store'), [
+            'user_id' => $employee->id,
+            'status' => 'Izin',
+            'date' => $testDate2,
+        ])->assertRedirect();
+
+        $attIzin = Attendance::where('user_id', $employee->id)->whereDate('date', $testDate2)->first();
+        $this->assertNotNull($attIzin);
+        $this->assertEquals(75000.0, (float) $attIzin->penalty_amount);
+    }
+
+    public function test_admin_dashboard_shift_operations_counts_default_shift1_and_attendances(): void
+    {
+        $admin = User::where('role', 'admin')->first();
+        $employee = User::where('role', 'karyawan')->where('is_active', true)->first();
+        $today = \Carbon\Carbon::now('Asia/Makassar')->toDateString();
+
+        // Simulate employee clocked in today without an explicit ShiftSchedule row (defaults to Shift 1)
+        \App\Models\ShiftSchedule::where('user_id', $employee->id)->whereDate('date', $today)->delete();
+        Attendance::updateOrCreate(
+            ['user_id' => $employee->id, 'date' => $today],
+            [
+                'schedule_id' => null,
+                'time_in' => '08:00:00',
+                'status' => 'Tepat waktu',
+                'points_earned' => 30,
+                'penalty_amount' => 0,
+            ]
+        );
+
+        $response = $this->actingAs($admin)->get(route('admin.dashboard'));
+        $response->assertOk();
+        $shiftOps = collect($response->viewData('page')['props']['shiftOperations']);
+        $shift1 = $shiftOps->firstWhere('name', 'Shift 1');
+
+        $this->assertNotNull($shift1);
+        $this->assertGreaterThan(0, $shift1['scheduledCount']);
+        $this->assertGreaterThan(0, $shift1['attendedCount']);
+    }
+
+    public function test_admin_can_export_payslips_excel_with_4_cards_per_sheet(): void
+    {
+        $admin = User::where('role', 'admin')->first();
+
+        // Ensure at least 5 karyawan exist in transaction so export splits across 2 sheets (4 + remaining)
+        $existingCount = User::where('role', 'karyawan')->count();
+        for ($i = $existingCount + 1; $i <= 5; $i++) {
+            $u = User::create([
+                'nik' => 'TST-'.str_pad((string) $i, 3, '0', STR_PAD_LEFT),
+                'username' => 'testslip'.$i,
+                'name' => 'Karyawan Slip '.$i,
+                'email' => 'testslip'.$i.'@example.com',
+                'role' => 'karyawan',
+                'is_active' => true,
+                'avatar' => 'KS',
+                'password' => bcrypt('password'),
+            ]);
+            \App\Models\EmployeeProfile::create([
+                'user_id' => $u->id,
+                'division' => 'Produksi',
+                'daily_wage' => 60000,
+                'basic_salary' => 1800000,
+            ]);
+        }
+
+        $totalEmployees = User::where('role', 'karyawan')->count();
+        $expectedSheets = (int) ceil($totalEmployees / 4);
+
+        // Give the first employee a Tunjangan adjustment on past month (Oct 2026)
+        $firstEmp = User::where('role', 'karyawan')->first();
+        \App\Models\PayrollRecord::updateOrCreate(
+            ['user_id' => $firstEmp->id, 'period_month' => 10, 'period_year' => 2026],
+            [
+                'days_present' => 20,
+                'total_points' => 600,
+                'base_pay' => 1000000,
+                'reward_bonus' => 100000,
+                'penalties_total' => 0,
+                'net_salary' => 1250000,
+                'status' => 'Draft',
+                'adjustments' => [
+                    ['id' => 'adj-tunj-1', 'type' => 'tunjangan', 'title' => 'Tunjangan Makan', 'amount' => 150000],
+                    ['id' => 'adj-kasb-1', 'type' => 'kasbon', 'title' => 'Kasbon Harian', 'amount' => 50000],
+                ],
+            ]
+        );
+
+        // 1. Test past period (SLIP GAJI + Tunjangan visible on first card)
+        $response = $this->actingAs($admin)->get(route('admin.payroll.export-slips', [
+            'month' => 10,
+            'year' => 2026,
+        ]));
+
+        $response->assertOk();
+        $response->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+
+        $tempFile = tempnam(sys_get_temp_dir(), 'xlsx_slips_');
+        file_put_contents($tempFile, $response->streamedContent());
+
+        $spreadsheet = IOFactory::load($tempFile);
+        $this->assertEquals($expectedSheets, $spreadsheet->getSheetCount());
+
+        $sheet1 = $spreadsheet->getSheet(0);
+        $this->assertEquals('SLIP GAJI', $sheet1->getCell('C3')->getValue());
+        $this->assertEquals('BULAN OKTOBER 2026', $sheet1->getCell('C4')->getValue());
+        $this->assertEquals('ID Karyawan', $sheet1->getCell('C7')->getValue());
+        $this->assertEquals('Divisi', $sheet1->getCell('C8')->getValue());
+        $this->assertEquals('Gaji Pokok', $sheet1->getCell('C10')->getValue());
+        $this->assertEquals('Tunjangan', $sheet1->getCell('C11')->getValue());
+        $this->assertEquals(150000, $sheet1->getCell('G11')->getValue());
+        $this->assertEquals('Reward', $sheet1->getCell('C12')->getValue());
+        $this->assertEquals('Jumlah Gaji', $sheet1->getCell('C13')->getValue());
+        $this->assertEquals('Potongan Gaji :', $sheet1->getCell('C14')->getValue());
+        $this->assertEquals('Pinjaman/Potongan', $sheet1->getCell('C17')->getValue());
+        $this->assertEquals('Total Gaji Diterima', $sheet1->getCell('C19')->getValue());
+
+        // Top-right & bottom-left & bottom-right cards exist on sheet 1
+        $this->assertEquals('SLIP GAJI', $sheet1->getCell('K3')->getValue());
+        $this->assertEquals('SLIP GAJI', $sheet1->getCell('C29')->getValue());
+        $this->assertEquals('SLIP GAJI', $sheet1->getCell('K29')->getValue());
+
+        // Sheet 2 starts at Top-Left with 5th employee
+        $sheet2 = $spreadsheet->getSheet(1);
+        $this->assertEquals('SLIP GAJI', $sheet2->getCell('C3')->getValue());
+
+        @unlink($tempFile);
+
+        // 2. Test current period (SLIP GAJI SEMENTARA + HARI label on Gaji Pokok)
+        $now = \Carbon\Carbon::now('Asia/Makassar');
+        $currResp = $this->actingAs($admin)->get(route('admin.payroll.export-slips', [
+            'month' => $now->month,
+            'year' => $now->year,
+        ]));
+        $currResp->assertOk();
+
+        $tempCurr = tempnam(sys_get_temp_dir(), 'xlsx_slips_curr_');
+        file_put_contents($tempCurr, $currResp->streamedContent());
+        $currSs = IOFactory::load($tempCurr);
+        $currSheet = $currSs->getSheet(0);
+        $this->assertEquals('SLIP GAJI SEMENTARA', $currSheet->getCell('C3')->getValue());
+        $this->assertStringContainsString('HARI', (string) $currSheet->getCell('F10')->getValue());
+
+        @unlink($tempCurr);
+    }
+
+    public function test_admin_can_create_and_update_employee_employment_status_to_tetap(): void
+    {
+        $admin = User::where('role', 'admin')->first();
+
+        $this->actingAs($admin)->post(route('admin.employees.store'), [
+            'name' => 'Budi Tetap',
+            'division' => 'Produksi',
+            'employment_status' => 'Tetap',
+            'daily_wage' => 55000,
+        ])->assertRedirect();
+
+        $created = User::where('name', 'Budi Tetap')->with('employeeProfile')->first();
+        $this->assertNotNull($created);
+        $this->assertEquals('Tetap', $created->employeeProfile->employment_status);
+
+        $this->actingAs($admin)->put(route('admin.employees.update', $created->id), [
+            'name' => 'Budi Tetap',
+            'division' => 'Produksi',
+            'employment_status' => 'Baru',
+            'daily_wage' => 55000,
+        ])->assertRedirect();
+
+        $created->refresh();
+        $this->assertEquals('Baru', $created->employeeProfile->employment_status);
+
+        $this->actingAs($admin)->put(route('admin.employees.update', $created->id), [
+            'name' => 'Budi Tetap',
+            'division' => 'Produksi',
+            'employment_status' => 'Tetap',
+            'daily_wage' => 55000,
+        ])->assertRedirect();
+
+        $created->refresh();
+        $this->assertEquals('Tetap', $created->employeeProfile->employment_status);
     }
 }

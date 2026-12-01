@@ -8,7 +8,7 @@ import { ZiggyVue } from '../../vendor/tightenco/ziggy';
 import AdminLayout from './Layouts/AdminLayout.vue';
 import EmployeeLayout from './Layouts/EmployeeLayout.vue';
 
-const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
+const appName = import.meta.env.VITE_APP_NAME || 'Premium Es Kristal';
 
 createInertiaApp({
     title: (title) => `${title} - ${appName}`,

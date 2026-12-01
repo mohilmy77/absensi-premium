@@ -45,9 +45,6 @@ class HandleInertiaRequests extends Middleware
             'employeeCount' => fn () => $user && $user->role === 'admin'
                 ? User::where('role', 'karyawan')->count()
                 : 0,
-            'employeeCount' => fn () => $user && $user->role === 'admin'
-                ? \App\Models\User::where('role', 'karyawan')->count()
-                : 0,
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),

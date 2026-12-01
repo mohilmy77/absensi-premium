@@ -72,6 +72,7 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
 
     Route::get('/payroll', [PayrollController::class, 'adminView'])->name('payroll');
     Route::get('/payroll/export', [PayrollController::class, 'export'])->name('payroll.export');
+    Route::get('/payroll/export-slips', [PayrollController::class, 'exportSlips'])->name('payroll.export-slips');
     Route::post('/payroll/adjustment', [PayrollController::class, 'addAdjustment'])->name('payroll.adjustment');
     Route::delete('/payroll/adjustment/{recordId}/{adjId}', [PayrollController::class, 'removeAdjustment'])->name('payroll.adjustment.destroy');
 
