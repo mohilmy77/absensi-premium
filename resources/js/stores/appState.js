@@ -81,83 +81,10 @@ export const DIVISION_PREFIXES = {
     'Kasir': 'KSR',
 };
 
-// Initial default employees (Urutan lama ke baru)
-const DEFAULT_EMPLOYEES = [
-    {
-        id: 'PRD-001',
-        name: 'Rahmat Malango',
-        division: 'Produksi',
-        phone: '081244556601',
-        statusKerja: 'Lama > 1 tahun',
-        wage: 60000,
-        isActive: true,
-        avatarBg: 'bg-emerald-100 text-emerald-700',
-        initials: 'RM',
-        points: 270,
-    },
-    {
-        id: 'PRD-002',
-        name: 'Zul Ismail',
-        division: 'Produksi',
-        phone: '081244556602',
-        statusKerja: 'Baru',
-        wage: 50000,
-        isActive: true,
-        avatarBg: 'bg-sky-100 text-sky-700',
-        initials: 'ZI',
-        points: 270,
-    },
-    {
-        id: 'PRD-003',
-        name: 'Zulfikar Umasugi',
-        division: 'Produksi',
-        phone: '081244556605',
-        statusKerja: 'Lama > 1 tahun',
-        wage: 65000,
-        isActive: true,
-        avatarBg: 'bg-teal-100 text-teal-700',
-        initials: 'ZU',
-        points: 240,
-    },
-    {
-        id: 'KSR-001',
-        name: 'Silfana Didipu',
-        division: 'Kasir',
-        phone: '081244556603',
-        statusKerja: 'Baru',
-        wage: 50000,
-        isActive: true,
-        avatarBg: 'bg-amber-100 text-amber-700',
-        initials: 'SD',
-        points: 260,
-    },
-    {
-        id: 'SPV-001',
-        name: 'Ambarak Ammarie',
-        division: 'Supervisor',
-        phone: '081244556604',
-        statusKerja: 'Baru',
-        wage: 50000,
-        isActive: true,
-        avatarBg: 'bg-purple-100 text-purple-700',
-        initials: 'AA',
-        points: 270,
-    },
-    {
-        id: 'DRV-001',
-        name: 'Ramdan Ahmad',
-        division: 'Driver',
-        phone: '081244556606',
-        statusKerja: 'Lama > 1 tahun',
-        wage: 60000,
-        isActive: true,
-        avatarBg: 'bg-blue-100 text-blue-700',
-        initials: 'RA',
-        points: 250,
-    },
-];
+// Initial default employees (Kosong - Membaca data riil dari backend)
+const DEFAULT_EMPLOYEES = [];
 
-// Initial factory & geofence settings - Titik Asli Pabrik Premium Es Tube Kristal, Jl. Imam Bonjol, Gorontalo
+// Initial factory & geofence settings - Titik Asli Pabrik Gorontalo
 const DEFAULT_GEOFENCING = {
     name: 'Premium Es Tube Kristal',
     address: 'Jl. Imam Bonjol, Kota Gorontalo',
@@ -165,374 +92,30 @@ const DEFAULT_GEOFENCING = {
     lng: 123.058278,
     radius: 100,
     timezone: 'WITA (UTC+8)',
+    shift1_start_time: '08:00',
+    shift1_end_time: '17:00',
+    shift2_start_time: '16:00',
+    shift2_end_time: '00:00',
+    shift3_start_time: '00:00',
+    shift3_end_time: '08:00',
+    checkin_early_minutes: 30,
+    checkin_late_minutes: 60,
+    checkout_early_minutes: 30,
+    checkout_late_minutes: 60,
 };
-
-// Helper generate relative date string (YYYY-MM-DD)
-const getRelativeDateStr = (offsetDays = 0) => {
-    const d = new Date();
-    d.setDate(d.getDate() - offsetDays);
-    return d.toISOString().split('T')[0];
-};
-
-const dateToday = getRelativeDateStr(0);
-const dateYesterday = getRelativeDateStr(1);
-const date2DaysAgo = getRelativeDateStr(2);
-const date3DaysAgo = getRelativeDateStr(3);
-const date5DaysAgo = getRelativeDateStr(5);
-const date10DaysAgo = getRelativeDateStr(10);
-
-// Initial default attendance records (Hari ini, Kemarin, dan Riwayat Lampau)
-const DEFAULT_ATTENDANCE = [
-    // --- HARI INI ---
-    {
-        id: `ATT-${dateToday.replace(/-/g, '')}-001`,
-        employeeId: 'PRD-002',
-        name: 'Zul Ismail',
-        division: 'Produksi',
-        shift: 'Shift 1',
-        date: dateToday,
-        timeIn: '07:50',
-        timeOut: '17:00',
-        status: 'Tepat waktu',
-        points: '+30',
-        lat: 0.539718,
-        lng: 123.058275,
-        distanceMeters: 5,
-        photo: createSampleSelfie('Zul Ismail', '07:50'),
-        notes: 'Absen masuk tepat waktu di area pabrik',
-    },
-    {
-        id: `ATT-${dateToday.replace(/-/g, '')}-002`,
-        employeeId: 'KSR-001',
-        name: 'Silfana Didipu',
-        division: 'Kasir',
-        shift: 'Shift 1',
-        date: dateToday,
-        timeIn: '08:12',
-        timeOut: '-',
-        status: 'Terlambat',
-        points: '+20',
-        lat: 0.539730,
-        lng: 123.058290,
-        distanceMeters: 21,
-        photo: createSampleSelfie('Silfana Didipu', '08:12'),
-        notes: 'Terlambat 12 menit karena hujan lebat',
-    },
-    {
-        id: `ATT-${dateToday.replace(/-/g, '')}-003`,
-        employeeId: 'SPV-001',
-        name: 'Ambarak Ammarie',
-        division: 'Supervisor',
-        shift: 'Shift 1',
-        date: dateToday,
-        timeIn: '07:55',
-        timeOut: '17:10',
-        status: 'Tepat waktu',
-        points: '+30',
-        lat: 0.539715,
-        lng: 123.058280,
-        distanceMeters: 4,
-        photo: createSampleSelfie('Ambarak Ammarie', '07:55'),
-        notes: 'Hadir tepat waktu dan buka operasional',
-    },
-    {
-        id: `ATT-${dateToday.replace(/-/g, '')}-004`,
-        employeeId: 'PRD-003',
-        name: 'Zulfikar Umasugi',
-        division: 'Produksi',
-        shift: 'Shift 1',
-        date: dateToday,
-        timeIn: '-',
-        timeOut: '-',
-        status: 'Izin disetujui',
-        points: '-',
-        lat: null,
-        lng: null,
-        distanceMeters: null,
-        photo: null,
-        notes: 'Izin urusan keluarga mendesak disetujui Supervisor',
-    },
-    {
-        id: `ATT-${dateToday.replace(/-/g, '')}-005`,
-        employeeId: 'DRV-001',
-        name: 'Ramdan Ahmad',
-        division: 'Driver',
-        shift: 'Shift 1',
-        date: dateToday,
-        timeIn: '08:24',
-        timeOut: '-',
-        status: 'Terlambat',
-        points: '+10',
-        lat: 0.539745,
-        lng: 123.058310,
-        distanceMeters: 36,
-        photo: createSampleSelfie('Ramdan Ahmad', '08:24'),
-        notes: 'Pengiriman es pagi terlambat datang',
-    },
-
-    // --- KEMARIN ---
-    {
-        id: `ATT-${dateYesterday.replace(/-/g, '')}-001`,
-        employeeId: 'PRD-001',
-        name: 'Rahmat Malango',
-        division: 'Produksi',
-        shift: 'Shift 1',
-        date: dateYesterday,
-        timeIn: '07:48',
-        timeOut: '17:05',
-        status: 'Tepat waktu',
-        points: '+30',
-        lat: 0.539720,
-        lng: 123.058282,
-        distanceMeters: 8,
-        photo: createSampleSelfie('Rahmat Malango', '07:48'),
-        notes: 'Presensi shift 1 lengkap',
-    },
-    {
-        id: `ATT-${dateYesterday.replace(/-/g, '')}-002`,
-        employeeId: 'PRD-002',
-        name: 'Zul Ismail',
-        division: 'Produksi',
-        shift: 'Shift 1',
-        date: dateYesterday,
-        timeIn: '07:55',
-        timeOut: '17:00',
-        status: 'Tepat waktu',
-        points: '+30',
-        lat: 0.539718,
-        lng: 123.058275,
-        distanceMeters: 5,
-        photo: createSampleSelfie('Zul Ismail', '07:55'),
-        notes: 'Hadir tepat waktu',
-    },
-    {
-        id: `ATT-${dateYesterday.replace(/-/g, '')}-003`,
-        employeeId: 'KSR-001',
-        name: 'Silfana Didipu',
-        division: 'Kasir',
-        shift: 'Shift 1',
-        date: dateYesterday,
-        timeIn: '07:50',
-        timeOut: '17:00',
-        status: 'Tepat waktu',
-        points: '+30',
-        lat: 0.539722,
-        lng: 123.058280,
-        distanceMeters: 10,
-        photo: createSampleSelfie('Silfana Didipu', '07:50'),
-        notes: 'Hadir tepat waktu',
-    },
-    {
-        id: `ATT-${dateYesterday.replace(/-/g, '')}-004`,
-        employeeId: 'SPV-001',
-        name: 'Ambarak Ammarie',
-        division: 'Supervisor',
-        shift: 'Shift 1',
-        date: dateYesterday,
-        timeIn: '07:45',
-        timeOut: '17:15',
-        status: 'Tepat waktu',
-        points: '+30',
-        lat: 0.539715,
-        lng: 123.058280,
-        distanceMeters: 4,
-        photo: createSampleSelfie('Ambarak Ammarie', '07:45'),
-        notes: 'Hadir tepat waktu',
-    },
-    {
-        id: `ATT-${dateYesterday.replace(/-/g, '')}-005`,
-        employeeId: 'PRD-003',
-        name: 'Zulfikar Umasugi',
-        division: 'Produksi',
-        shift: 'Shift 1',
-        date: dateYesterday,
-        timeIn: '08:08',
-        timeOut: '17:00',
-        status: 'Terlambat',
-        points: '+20',
-        lat: 0.539725,
-        lng: 123.058285,
-        distanceMeters: 12,
-        photo: createSampleSelfie('Zulfikar Umasugi', '08:08'),
-        notes: 'Terlambat 8 menit',
-    },
-    {
-        id: `ATT-${dateYesterday.replace(/-/g, '')}-006`,
-        employeeId: 'DRV-001',
-        name: 'Ramdan Ahmad',
-        division: 'Driver',
-        shift: 'Shift 1',
-        date: dateYesterday,
-        timeIn: '07:40',
-        timeOut: '17:00',
-        status: 'Tepat waktu',
-        points: '+30',
-        lat: 0.539716,
-        lng: 123.058278,
-        distanceMeters: 3,
-        photo: createSampleSelfie('Ramdan Ahmad', '07:40'),
-        notes: 'Pengiriman tepat waktu',
-    },
-
-    // --- 2 HARI LALU ---
-    {
-        id: `ATT-${date2DaysAgo.replace(/-/g, '')}-001`,
-        employeeId: 'PRD-001',
-        name: 'Rahmat Malango',
-        division: 'Produksi',
-        shift: 'Shift 1',
-        date: date2DaysAgo,
-        timeIn: '07:42',
-        timeOut: '17:00',
-        status: 'Tepat waktu',
-        points: '+30',
-        lat: 0.539720,
-        lng: 123.058282,
-        distanceMeters: 7,
-        photo: createSampleSelfie('Rahmat Malango', '07:42'),
-        notes: 'Lembur shift sore 30 menit',
-    },
-    {
-        id: `ATT-${date2DaysAgo.replace(/-/g, '')}-002`,
-        employeeId: 'PRD-002',
-        name: 'Zul Ismail',
-        division: 'Produksi',
-        shift: 'Shift 1',
-        date: date2DaysAgo,
-        timeIn: '07:50',
-        timeOut: '17:00',
-        status: 'Tepat waktu',
-        points: '+30',
-        lat: 0.539718,
-        lng: 123.058275,
-        distanceMeters: 5,
-        photo: createSampleSelfie('Zul Ismail', '07:50'),
-        notes: 'Hadir tepat waktu',
-    },
-    {
-        id: `ATT-${date2DaysAgo.replace(/-/g, '')}-003`,
-        employeeId: 'DRV-001',
-        name: 'Ramdan Ahmad',
-        division: 'Driver',
-        shift: 'Shift 1',
-        date: date2DaysAgo,
-        timeIn: '07:35',
-        timeOut: '17:00',
-        status: 'Tepat waktu',
-        points: '+30',
-        lat: 0.539716,
-        lng: 123.058278,
-        distanceMeters: 3,
-        photo: createSampleSelfie('Ramdan Ahmad', '07:35'),
-        notes: 'Distribusi es rute barat lancar',
-    },
-
-    // --- 3 HARI LALU ---
-    {
-        id: `ATT-${date3DaysAgo.replace(/-/g, '')}-001`,
-        employeeId: 'PRD-001',
-        name: 'Rahmat Malango',
-        division: 'Produksi',
-        shift: 'Shift 1',
-        date: date3DaysAgo,
-        timeIn: '08:15',
-        timeOut: '17:00',
-        status: 'Terlambat',
-        points: '+20',
-        lat: 0.539725,
-        lng: 123.058285,
-        distanceMeters: 14,
-        photo: createSampleSelfie('Rahmat Malango', '08:15'),
-        notes: 'Terlambat 15 menit kendala ban motor',
-    },
-    {
-        id: `ATT-${date3DaysAgo.replace(/-/g, '')}-002`,
-        employeeId: 'PRD-003',
-        name: 'Zulfikar Umasugi',
-        division: 'Produksi',
-        shift: 'Shift 1',
-        date: date3DaysAgo,
-        timeIn: '-',
-        timeOut: '-',
-        status: 'Sakit',
-        points: '-',
-        lat: null,
-        lng: null,
-        distanceMeters: null,
-        photo: null,
-        notes: 'Surat dokter terlampir demam',
-    },
-
-    // --- 5 HARI LALU ---
-    {
-        id: `ATT-${date5DaysAgo.replace(/-/g, '')}-001`,
-        employeeId: 'KSR-001',
-        name: 'Silfana Didipu',
-        division: 'Kasir',
-        shift: 'Shift 1',
-        date: date5DaysAgo,
-        timeIn: '07:48',
-        timeOut: '17:00',
-        status: 'Tepat waktu',
-        points: '+30',
-        lat: 0.539720,
-        lng: 123.058280,
-        distanceMeters: 8,
-        photo: createSampleSelfie('Silfana Didipu', '07:48'),
-        notes: 'Hadir tepat waktu',
-    },
-
-    // --- 10 HARI LALU ---
-    {
-        id: `ATT-${date10DaysAgo.replace(/-/g, '')}-001`,
-        employeeId: 'SPV-001',
-        name: 'Ambarak Ammarie',
-        division: 'Supervisor',
-        shift: 'Shift 1',
-        date: date10DaysAgo,
-        timeIn: '07:50',
-        timeOut: '17:05',
-        status: 'Tepat waktu',
-        points: '+30',
-        lat: 0.539715,
-        lng: 123.058280,
-        distanceMeters: 4,
-        photo: createSampleSelfie('Ambarak Ammarie', '07:50'),
-        notes: 'Audit mingguan pabrik',
-    },
-];
 
 // Initial schedules
-const DEFAULT_SCHEDULES = {
-    'PRD-001': ['Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Libur', 'Shift 1'],
-    'PRD-002': ['Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Libur'],
-    'PRD-003': ['Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Libur'],
-    'KSR-001': ['Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Shift 1'],
-    'SPV-001': ['Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Libur', 'Shift 1'],
-    'DRV-001': ['Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Libur'],
-};
+const DEFAULT_SCHEDULES = {};
 
 // --- REACTIVE STATE SINGLETON (Pure in-memory, resets on refresh) ---
-export const employees = ref(JSON.parse(JSON.stringify(DEFAULT_EMPLOYEES)));
-export const attendanceRecords = ref(
-    JSON.parse(JSON.stringify(DEFAULT_ATTENDANCE)).map(att => {
-        const lat = att.lat || 0.539716;
-        const lng = att.lng || 123.058278;
-        if (!att.photo && !att.status.toLowerCase().includes('izin') && !att.status.toLowerCase().includes('sakit') && !att.status.toLowerCase().includes('alpa')) {
-            att.photo = createSampleSelfie(att.name, att.timeIn || '07:50', true, 'Datang', lat, lng, att.date);
-        }
-        if (att.timeOut && att.timeOut !== '-' && !att.photoOut) {
-            att.photoOut = createSampleSelfie(att.name, att.timeOut, true, 'Pulang', lat, lng, att.date);
-        }
-        return att;
-    })
-);
+export const employees = ref([]);
+export const attendanceRecords = ref([]);
 export const factorySettings = ref({ ...DEFAULT_GEOFENCING });
-export const schedules = ref(JSON.parse(JSON.stringify(DEFAULT_SCHEDULES)));
+export const schedules = ref({});
 export const payrollAdjustments = ref({});
 
-// Active current employee for employee portal (default Rahmat Malango: PRD-001)
-export const currentEmployeeId = ref('PRD-001');
+// Active current employee for employee portal
+export const currentEmployeeId = ref('');
 
 // Helper generator ID berikutnya berdasarkan divisi
 export const generateNextEmployeeId = (division = 'Produksi') => {
@@ -796,6 +379,16 @@ export const saveFactoryGeofence = (newSettings) => {
         radius: Number(newSettings.radius) || 100,
         lat: Number(newSettings.lat) || 0.539716,
         lng: Number(newSettings.lng) || 123.058278,
+        shift1_start_time: newSettings.shift1_start_time || factorySettings.value.shift1_start_time || '08:00',
+        shift1_end_time: newSettings.shift1_end_time || factorySettings.value.shift1_end_time || '17:00',
+        shift2_start_time: newSettings.shift2_start_time || factorySettings.value.shift2_start_time || '16:00',
+        shift2_end_time: newSettings.shift2_end_time || factorySettings.value.shift2_end_time || '00:00',
+        shift3_start_time: newSettings.shift3_start_time || factorySettings.value.shift3_start_time || '00:00',
+        shift3_end_time: newSettings.shift3_end_time || factorySettings.value.shift3_end_time || '08:00',
+        checkin_early_minutes: Number(newSettings.checkin_early_minutes ?? factorySettings.value.checkin_early_minutes ?? 30),
+        checkin_late_minutes: Number(newSettings.checkin_late_minutes ?? factorySettings.value.checkin_late_minutes ?? 60),
+        checkout_early_minutes: Number(newSettings.checkout_early_minutes ?? factorySettings.value.checkout_early_minutes ?? 30),
+        checkout_late_minutes: Number(newSettings.checkout_late_minutes ?? factorySettings.value.checkout_late_minutes ?? 60),
     };
 };
 
@@ -837,7 +430,16 @@ export const deletePayrollAdjustment = (employeeId, adjId) => {
 export const activeEmployees = computed(() => employees.value.filter(e => e.isActive));
 
 export const currentEmployee = computed(() => {
-    return employees.value.find(e => e.id === currentEmployeeId.value) || employees.value[0];
+    return employees.value.find(e => e.id === currentEmployeeId.value) || employees.value[0] || {
+        id: '',
+        name: 'Karyawan',
+        division: 'Produksi',
+        phone: '',
+        isActive: true,
+        points: 0,
+        initials: 'KR',
+        wage: 50000,
+    };
 });
 
 export const todayEmployeeAttendance = computed(() => {

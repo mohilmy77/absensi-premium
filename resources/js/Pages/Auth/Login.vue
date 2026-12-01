@@ -1,7 +1,6 @@
 <script setup>
-import { Head, Link, useForm, router } from '@inertiajs/vue3';
+import { Head, Link, useForm } from '@inertiajs/vue3';
 import { ref } from 'vue';
-import { employees, currentEmployeeId } from '@/stores/appState.js';
 
 const props = defineProps({
     canResetPassword: {
@@ -17,8 +16,8 @@ const showPassword = ref(false);
 const errorMessage = ref('');
 
 const form = useForm({
-    email: 'PRD-001',
-    password: 'password',
+    email: '',
+    password: '',
     remember: false,
     role: selectedRole.value,
 });
@@ -27,14 +26,8 @@ const selectRole = (role) => {
     selectedRole.value = role;
     form.role = role;
     errorMessage.value = '';
-    // Set default kredensial
-    if (role === 'admin') {
-        form.email = 'admin@eskristal.com';
-        form.password = 'password';
-    } else {
-        form.email = 'PRD-001';
-        form.password = 'password';
-    }
+    form.email = '';
+    form.password = '';
 };
 
 const handleForgotPassword = () => {
@@ -45,41 +38,16 @@ const handleForgotPassword = () => {
 const submit = () => {
     errorMessage.value = '';
 
-    if (selectedRole.value === 'admin') {
-        if (!form.email || !form.password) {
-            errorMessage.value = 'Mohon isi email dan password admin.';
-            return;
-        }
-        router.visit('/admin');
-        return;
-    }
-
-    // Role Karyawan: validasi ID Karyawan & status aktif
-    const inputId = (form.email || '').trim().toUpperCase();
-    if (!inputId) {
-        errorMessage.value = 'Mohon masukkan ID Karyawan Anda (Contoh: PRD-001, KSR-001).';
-        return;
-    }
-
-    const matchedEmp = employees.value.find(e => 
-        e.id.toUpperCase() === inputId || 
-        e.name.toLowerCase() === form.email.trim().toLowerCase()
-    );
-
-    if (!matchedEmp) {
-        errorMessage.value = `ID Karyawan "${inputId}" tidak ditemukan dalam sistem. Harap periksa kembali.`;
-        return;
-    }
-
-    // Aturan Revisi 5: Ketika karyawan dinonaktifkan, karyawan tersebut TIDAK BISA LOGIN
-    if (matchedEmp.isActive === false) {
-        errorMessage.value = `Akun Karyawan ${matchedEmp.name} (${matchedEmp.id}) saat ini berstatus NONAKTIF. Anda tidak dapat login atau melakukan absensi. Silakan hubungi Administrator.`;
-        return;
-    }
-
-    // Karyawan valid dan aktif: set currentEmployeeId dan masuk
-    currentEmployeeId.value = matchedEmp.id;
-    router.visit('/employee');
+    form.post(route('login'), {
+        onError: (errors) => {
+            if (errors.email) {
+                errorMessage.value = errors.email;
+            } else if (errors.password) {
+                errorMessage.value = errors.password;
+            }
+        },
+        onFinish: () => form.reset('password'),
+    });
 };
 </script>
 
@@ -113,16 +81,9 @@ const submit = () => {
 
                     <!-- Hero Tagline -->
                     <div class="space-y-3 mb-8">
-                        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-blue-100/80 text-blue-700 border border-blue-200">
-                            <span class="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>
-                            Sistem Absensi & Payroll 24 Jam
-                        </span>
                         <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-snug">
                             Presensi Digital Terverifikasi & Transparan
                         </h2>
-                        <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                            Mendukung operasional pabrik 3 shift dengan validasi live selfie camera dan GPS geofencing presisi tinggi di Gorontalo (WITA).
-                        </p>
                     </div>
 
                     <!-- Core Feature Pills -->
@@ -133,7 +94,6 @@ const submit = () => {
                             </div>
                             <div>
                                 <p class="text-xs font-bold text-slate-800">Geofencing Pabrik Real-time</p>
-                                <p class="text-[11px] text-slate-500">Radius toleransi 100m di area pabrik</p>
                             </div>
                         </div>
 
@@ -143,7 +103,6 @@ const submit = () => {
                             </div>
                             <div>
                                 <p class="text-xs font-bold text-slate-800">Live Camera Selfie Anti-Titip</p>
-                                <p class="text-[11px] text-slate-500">Pengambilan foto langsung tanpa unggah lokal</p>
                             </div>
                         </div>
 
@@ -152,8 +111,7 @@ const submit = () => {
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                             </div>
                             <div>
-                                <p class="text-xs font-bold text-slate-800">Payroll Otomatis & Poin Reward</p>
-                                <p class="text-[11px] text-slate-500">Akumulasi upah dan bonus kedisiplinan</p>
+                                <p class="text-xs font-bold text-slate-800">Gaji Otomatis & Poin Reward</p>
                             </div>
                         </div>
                     </div>
@@ -179,7 +137,7 @@ const submit = () => {
                         <img src="/images/logo-premium.png" alt="Logo Premium Es Kristal" class="w-11 h-11 object-contain rounded-xl shrink-0" />
                         <div>
                             <h2 class="text-base font-extrabold text-slate-900 leading-tight">Premium Es Kristal</h2>
-                            <p class="text-[10px] text-blue-600 font-bold tracking-wider uppercase">Sistem Absensi & Payroll</p>
+                            <p class="text-[10px] text-blue-600 font-bold tracking-wider uppercase">Absensi Karyawan</p>
                         </div>
                     </div>
 
@@ -223,10 +181,10 @@ const submit = () => {
                     <!-- Login Form -->
                     <form @submit.prevent="submit" class="space-y-4">
                         
-                        <!-- Identifier Input (ID Karyawan / NIK atau Email Administrator) -->
+                        <!-- Identifier Input (ID / Username atau Email Administrator) -->
                         <div>
                             <label for="email" class="block text-xs font-semibold text-slate-700 mb-1.5">
-                                {{ selectedRole === 'karyawan' ? 'ID Karyawan / NIK' : 'Email Administrator' }}
+                                {{ selectedRole === 'karyawan' ? 'ID / Username' : 'Email Administrator' }}
                             </label>
                             <div class="relative">
                                 <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
@@ -240,7 +198,7 @@ const submit = () => {
                                     </svg>
                                 </div>
                                 <input id="email" v-model="form.email" type="text" required autofocus autocomplete="username"
-                                    :placeholder="selectedRole === 'karyawan' ? 'Contoh: PRD-001' : 'admin@eskristal.com'"
+                                    :placeholder="selectedRole === 'karyawan' ? 'PRD-001 atau nama.123' : 'admin@espremium.id'"
                                     class="w-full pl-10 pr-4 py-2.5 text-xs sm:text-sm border border-slate-200 rounded-xl bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all font-medium text-slate-800">
                             </div>
                             <p v-if="form.errors.email" class="text-rose-500 text-[11px] mt-1">{{ form.errors.email }}</p>
@@ -269,7 +227,7 @@ const submit = () => {
                                     </svg>
                                 </div>
                                 <input id="password" v-model="form.password" :type="showPassword ? 'text' : 'password'" required autocomplete="current-password"
-                                    placeholder="••••••••"
+                                    placeholder="Password"
                                     class="w-full pl-10 pr-10 py-2.5 text-xs sm:text-sm border border-slate-200 rounded-xl bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all font-medium text-slate-800">
                                 <button type="button" @click="showPassword = !showPassword"
                                     class="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
@@ -301,24 +259,6 @@ const submit = () => {
                         </button>
                     </form>
 
-                    <!-- Akses Cepat Pratinjau Tampilan (Sesuai Foto Referensi Pengguna) -->
-                    <div class="pt-4 border-t border-slate-100">
-                        <p class="text-[11px] font-semibold text-slate-500 text-center mb-2.5">Akses Cepat Pratinjau Tampilan:</p>
-                        <div class="grid grid-cols-2 gap-2">
-                            <Link href="/employee"
-                                class="px-3 py-2 rounded-xl text-center border border-slate-200 hover:border-blue-400 hover:bg-blue-50/50 text-slate-700 hover:text-blue-700 text-xs font-semibold transition-all flex items-center justify-center gap-1.5 shadow-2xs">
-                                <span>Portal Karyawan</span>
-                                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
-                            </Link>
-
-                            <Link href="/admin"
-                                class="px-3 py-2 rounded-xl text-center border border-slate-200 hover:border-blue-400 hover:bg-blue-50/50 text-slate-700 hover:text-blue-700 text-xs font-semibold transition-all flex items-center justify-center gap-1.5 shadow-2xs">
-                                <span>Portal Admin</span>
-                                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
-                            </Link>
-                        </div>
-                    </div>
-
                 </div>
 
             </div>
@@ -327,7 +267,7 @@ const submit = () => {
 
         <!-- Footer Copyright -->
         <p class="text-[11px] text-slate-400 text-center mt-5 mb-2 relative z-10">
-            © 2026 PT Pabrik Es Gorontalo
+            © 2026 Premium Es Kristal | All Rights Reserved
         </p>
 
     </div>

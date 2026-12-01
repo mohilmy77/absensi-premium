@@ -1,20 +1,167 @@
 <script setup>
-import { Head, Link } from '@inertiajs/vue3';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { 
     currentEmployee, 
     factorySettings, 
     todayEmployeeAttendance, 
-    submitEmployeeAttendance, 
-    submitEmployeeClockOut,
     calculateDistanceMeters,
     saveFactoryGeofence
 } from '@/stores/appState.js';
+
+const props = defineProps({
+    factory: Object,
+    todaySchedule: Object,
+    todayAttendance: Object,
+});
+
+const page = usePage();
+const authUser = computed(() => page.props.auth?.user);
+const activeEmployee = computed(() => {
+    if (authUser.value) {
+        return {
+            id: authUser.value.nik,
+            name: authUser.value.name,
+            division: authUser.value.employee_profile?.division || 'Produksi',
+            isActive: authUser.value.is_active,
+        };
+    }
+    return currentEmployee.value || {};
+});
 
 // Live Clock in WITA (Gorontalo Timezone)
 const currentTime = ref('');
 const currentDate = ref('');
 let timer = null;
+
+const adjustTimeMinutes = (timeStr, deltaMinutes) => {
+    if (!timeStr) return '00:00';
+    const parts = timeStr.split(':');
+    let totalMinutes = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10) + deltaMinutes;
+    totalMinutes = ((totalMinutes % 1440) + 1440) % 1440;
+    const h = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
+    const m = String(totalMinutes % 60).padStart(2, '0');
+    return `${h}:${m}`;
+};
+
+const currentShiftSchedule = computed(() => {
+    const shiftName = props.todaySchedule?.shift_name || 'Shift 1';
+    if (shiftName === 'Libur') {
+        return { name: 'Libur', start: null, end: null };
+    }
+    if (shiftName === 'Shift 2') {
+        return {
+            name: 'Shift 2',
+            start: activeFactory.value.shift2_start_time,
+            end: activeFactory.value.shift2_end_time,
+        };
+    }
+    if (shiftName === 'Shift 3') {
+        return {
+            name: 'Shift 3',
+            start: activeFactory.value.shift3_start_time,
+            end: activeFactory.value.shift3_end_time,
+        };
+    }
+    if (shiftName === 'Shift 1') {
+        return {
+            name: 'Shift 1',
+            start: activeFactory.value.shift1_start_time,
+            end: activeFactory.value.shift1_end_time,
+        };
+    }
+    if (props.todaySchedule?.start_time && props.todaySchedule?.end_time) {
+        return {
+            name: shiftName,
+            start: props.todaySchedule.start_time.substring(0, 5),
+            end: props.todaySchedule.end_time.substring(0, 5),
+        };
+    }
+    return {
+        name: shiftName,
+        start: activeFactory.value.shift1_start_time,
+        end: activeFactory.value.shift1_end_time,
+    };
+});
+
+const currentShift = computed(() => {
+    if (props.todaySchedule) {
+        const name = props.todaySchedule.shift_name;
+        if (name === 'Libur') {
+            return { name: 'Libur', time: 'Jadwal Libur', label: 'Hari Libur Kerja', color: 'slate' };
+        }
+        const timeStr = `${currentShiftSchedule.value.start} - ${currentShiftSchedule.value.end} WITA`;
+        return { name, time: timeStr, label: name, color: 'blue' };
+    }
+    const timeStr = `${currentShiftSchedule.value.start} - ${currentShiftSchedule.value.end} WITA`;
+    return { name: 'Shift 1', time: timeStr, label: 'Shift 1 (Operasional Pagi)', color: 'blue' };
+});
+
+const attendanceWindows = computed(() => {
+    if (currentShiftSchedule.value.name === 'Libur' || !currentShiftSchedule.value.start || !currentShiftSchedule.value.end) {
+        return {
+            checkinStart: null,
+            checkinEnd: null,
+            checkoutStart: null,
+            checkoutEnd: null,
+        };
+    }
+    const start = currentShiftSchedule.value.start;
+    const end = currentShiftSchedule.value.end;
+    return {
+        checkinStart: adjustTimeMinutes(start, -activeFactory.value.checkin_early_minutes),
+        checkinEnd: adjustTimeMinutes(start, activeFactory.value.checkin_late_minutes),
+        checkoutStart: adjustTimeMinutes(end, -activeFactory.value.checkout_early_minutes),
+        checkoutEnd: adjustTimeMinutes(end, activeFactory.value.checkout_late_minutes),
+    };
+});
+
+const isTimeWithinWindow = (currentTimeStr, startTimeStr, endTimeStr) => {
+    if (!startTimeStr || !endTimeStr) return true;
+    const current = currentTimeStr.substring(0, 5);
+    const start = startTimeStr.substring(0, 5);
+    const end = endTimeStr.substring(0, 5);
+
+    if (start <= end) {
+        return current >= start && current <= end;
+    }
+    return current >= start || current <= end;
+};
+
+const isWithinCheckinWindow = computed(() => {
+    if (currentShift.value.name === 'Libur' || !attendanceWindows.value.checkinStart || !attendanceWindows.value.checkinEnd) {
+        return false;
+    }
+    const now = new Date();
+    const hours = String(now.getHours()).padStart(2, '0');
+    const minutes = String(now.getMinutes()).padStart(2, '0');
+    const currentHM = `${hours}:${minutes}`;
+
+    return isTimeWithinWindow(currentHM, attendanceWindows.value.checkinStart, attendanceWindows.value.checkinEnd);
+});
+
+const isWithinCheckoutWindow = computed(() => {
+    if (currentShift.value.name === 'Libur' || !attendanceWindows.value.checkoutStart || !attendanceWindows.value.checkoutEnd) {
+        return false;
+    }
+    const now = new Date();
+    const hours = String(now.getHours()).padStart(2, '0');
+    const minutes = String(now.getMinutes()).padStart(2, '0');
+    const currentHM = `${hours}:${minutes}`;
+
+    return isTimeWithinWindow(currentHM, attendanceWindows.value.checkoutStart, attendanceWindows.value.checkoutEnd);
+});
+
+const isWithinShiftWindow = computed(() => {
+    if (currentShift.value.name === 'Libur') return false;
+    if (!hasCheckedIn.value) {
+        return isWithinCheckinWindow.value;
+    }
+    if (!hasCheckedOut.value) {
+        return isWithinCheckoutWindow.value;
+    }
+    return false;
+});
 
 const updateTime = () => {
     const now = new Date();
@@ -52,14 +199,65 @@ const triggerToast = (msg) => {
 const isCheckingLocation = ref(false);
 const locationChecked = ref(false);
 const inRadius = ref(false);
+const isMockLocation = ref(false);
+const isSubmitting = ref(false);
 const currentDistance = ref(null);
 const currentCoords = ref(null);
 const locationMessage = ref('Lokasi belum diperiksa');
 const locationSubMessage = ref('Klik tombol "Periksa Lokasi GPS" di bawah untuk memverifikasi area.');
 
+const activeFactory = computed(() => {
+    if (props.factory) {
+        return {
+            name: props.factory.factory_name,
+            address: 'Kota Gorontalo, Gorontalo (WITA)',
+            lat: Number(props.factory.latitude),
+            lng: Number(props.factory.longitude),
+            radius: Number(props.factory.radius_meters),
+            shift1_start_time: props.factory.shift1_start_time ? props.factory.shift1_start_time.substring(0, 5) : '08:00',
+            shift1_end_time: props.factory.shift1_end_time ? props.factory.shift1_end_time.substring(0, 5) : '17:00',
+            shift2_start_time: props.factory.shift2_start_time ? props.factory.shift2_start_time.substring(0, 5) : '16:00',
+            shift2_end_time: props.factory.shift2_end_time ? props.factory.shift2_end_time.substring(0, 5) : '00:00',
+            shift3_start_time: props.factory.shift3_start_time ? props.factory.shift3_start_time.substring(0, 5) : '00:00',
+            shift3_end_time: props.factory.shift3_end_time ? props.factory.shift3_end_time.substring(0, 5) : '08:00',
+            checkin_early_minutes: Number(props.factory.checkin_early_minutes ?? 30),
+            checkin_late_minutes: Number(props.factory.checkin_late_minutes ?? 60),
+            checkout_early_minutes: Number(props.factory.checkout_early_minutes ?? 30),
+            checkout_late_minutes: Number(props.factory.checkout_late_minutes ?? 60),
+        };
+    }
+    return {
+        ...factorySettings.value,
+        shift1_start_time: factorySettings.value.shift1_start_time || '08:00',
+        shift1_end_time: factorySettings.value.shift1_end_time || '17:00',
+        shift2_start_time: factorySettings.value.shift2_start_time || '16:00',
+        shift2_end_time: factorySettings.value.shift2_end_time || '00:00',
+        shift3_start_time: factorySettings.value.shift3_start_time || '00:00',
+        shift3_end_time: factorySettings.value.shift3_end_time || '08:00',
+        checkin_early_minutes: Number(factorySettings.value.checkin_early_minutes ?? 30),
+        checkin_late_minutes: Number(factorySettings.value.checkin_late_minutes ?? 60),
+        checkout_early_minutes: Number(factorySettings.value.checkout_early_minutes ?? 30),
+        checkout_late_minutes: Number(factorySettings.value.checkout_late_minutes ?? 60),
+    };
+});
+
 const checkLocation = () => {
-    if (!currentEmployee.value?.isActive) {
+    if (!activeEmployee.value?.isActive) {
         alert('Akun Anda berstatus Nonaktif. Presensi dinonaktifkan oleh administrator.');
+        return;
+    }
+
+    if (currentShift.value.name === 'Libur') {
+        alert('Hari ini adalah jadwal Libur Anda. Anda tidak perlu melakukan absensi.');
+        return;
+    }
+
+    if (!isWithinShiftWindow.value) {
+        if (!hasCheckedIn.value) {
+            alert(`Presensi masuk saat ini ditutup. Batas waktu absen masuk untuk ${currentShiftSchedule.value.name} (${currentShiftSchedule.value.start} WITA) adalah pukul ${attendanceWindows.value.checkinStart} s/d ${attendanceWindows.value.checkinEnd} WITA (${activeFactory.value.checkin_early_minutes} menit sebelum s/d ${activeFactory.value.checkin_late_minutes} menit setelah jam shift).`);
+        } else {
+            alert(`Presensi pulang saat ini ditutup. Batas waktu absen pulang untuk ${currentShiftSchedule.value.name} (jam pulang ${currentShiftSchedule.value.end} WITA) adalah pukul ${attendanceWindows.value.checkoutStart} s/d ${attendanceWindows.value.checkoutEnd} WITA (${activeFactory.value.checkout_early_minutes} menit sebelum s/d ${activeFactory.value.checkout_late_minutes} menit setelah jam kepulangan).`);
+        }
         return;
     }
 
@@ -81,17 +279,17 @@ const checkLocation = () => {
             const distance = calculateDistanceMeters(
                 userLat,
                 userLng,
-                factorySettings.value.lat,
-                factorySettings.value.lng
+                activeFactory.value.lat,
+                activeFactory.value.lng
             );
             currentDistance.value = distance;
             locationChecked.value = true;
             isCheckingLocation.value = false;
 
-            if (distance <= factorySettings.value.radius) {
+            if (distance <= activeFactory.value.radius) {
                 inRadius.value = true;
-                locationMessage.value = `Lokasi terverifikasi di dalam area pabrik (Jarak: ${distance}m / Maksimal: ${factorySettings.value.radius}m)`;
-                locationSubMessage.value = `${factorySettings.value.name} • ${factorySettings.value.address}`;
+                locationMessage.value = `Lokasi terverifikasi di dalam area pabrik (Jarak: ${distance}m / Maksimal: ${activeFactory.value.radius}m)`;
+                locationSubMessage.value = `${activeFactory.value.name} • ${activeFactory.value.address}`;
                 triggerToast('Lokasi GPS valid di area pabrik! Silakan ambil foto selfie.');
                 
                 // Jika kamera belum aktif dan belum ada foto, buka kamera otomatis
@@ -100,7 +298,7 @@ const checkLocation = () => {
                 }
             } else {
                 inRadius.value = false;
-                locationMessage.value = `Di luar radius pabrik (Jarak: ${distance}m, Batas: ${factorySettings.value.radius}m)`;
+                locationMessage.value = `Di luar radius pabrik (Jarak: ${distance}m, Batas: ${activeFactory.value.radius}m)`;
                 locationSubMessage.value = `Anda berada di luar koordinat pabrik. Anda belum diperbolehkan mengambil foto maupun melakukan absensi.`;
                 triggerToast('Anda berada di luar radius pabrik!');
                 stopCamera();
@@ -130,25 +328,27 @@ const cameraLoading = ref(false);
 const cameraError = ref(null);
 const capturedPhoto = ref(null);
 
-const startCamera = async (forceBypass = false) => {
-    if (!currentEmployee.value?.isActive) {
+const startCamera = async () => {
+    if (!activeEmployee.value?.isActive) {
         triggerToast('Akun Anda berstatus Nonaktif.');
         return;
     }
 
-    // Jika mode bypass / test diaktifkan, otomatis set status lulus
-    if (forceBypass) {
-        locationChecked.value = true;
-        inRadius.value = true;
-        if (!currentCoords.value) {
-            currentCoords.value = { lat: factorySettings.value.lat, lng: factorySettings.value.lng };
-            currentDistance.value = 8;
-        }
-        locationMessage.value = 'Mode Pengujian: Kamera selfie diizinkan untuk verifikasi (Dalam Radius Pabrik)';
-        locationSubMessage.value = `${factorySettings.value.name} • ${factorySettings.value.address}`;
+    if (currentShift.value.name === 'Libur') {
+        triggerToast('Hari ini adalah jadwal Libur Anda.');
+        return;
     }
 
-    // SYARAT: Harus di dalam radius pabrik terlebih dahulu (kecuali forceBypass)
+    if (!isWithinShiftWindow.value) {
+        if (!hasCheckedIn.value) {
+            triggerToast(`Presensi masuk hanya dibuka pukul ${attendanceWindows.value.checkinStart} - ${attendanceWindows.value.checkinEnd} WITA.`);
+        } else {
+            triggerToast(`Presensi pulang hanya dibuka pukul ${attendanceWindows.value.checkoutStart} - ${attendanceWindows.value.checkoutEnd} WITA.`);
+        }
+        return;
+    }
+
+    // SYARAT: Harus di dalam radius pabrik terlebih dahulu
     if (!locationChecked.value || !inRadius.value) {
         triggerToast('Pemeriksaan lokasi wajib berada di area pabrik sebelum kamera dapat digunakan.');
         return;
@@ -206,24 +406,6 @@ const startCamera = async (forceBypass = false) => {
     }
 };
 
-const setFactoryToCurrentLocation = () => {
-    if (currentCoords.value) {
-        saveFactoryGeofence({
-            lat: currentCoords.value.lat,
-            lng: currentCoords.value.lng,
-            radius: 100,
-        });
-        currentDistance.value = 0;
-        inRadius.value = true;
-        locationMessage.value = `Lokasi terverifikasi di area pabrik (Jarak: 0m / Radius: 100m)`;
-        locationSubMessage.value = `${factorySettings.value.name} • Koordinat pabrik disesuaikan ke posisi perangkat Anda`;
-        triggerToast('Koordinat pabrik berhasil disesuaikan dengan posisi Anda saat ini!');
-        startCamera();
-    } else {
-        checkLocation();
-    }
-};
-
 const stopCamera = () => {
     if (videoStream.value) {
         videoStream.value.getTracks().forEach(track => track.stop());
@@ -241,24 +423,39 @@ const takePhoto = () => {
 
     const video = videoElement.value;
     const canvas = canvasElement.value;
-    const width = video.videoWidth || 640;
-    const height = video.videoHeight || 480;
+    const rawWidth = video.videoWidth || 640;
+    const rawHeight = video.videoHeight || 480;
 
-    canvas.width = width;
-    canvas.height = height;
+    // SOLUSI 1: Downscale resolusi ke maksimal 640px untuk menghemat penyimpanan server
+    const maxDim = 640;
+    let targetWidth = rawWidth;
+    let targetHeight = rawHeight;
+    if (rawWidth > maxDim || rawHeight > maxDim) {
+        if (rawWidth > rawHeight) {
+            targetWidth = maxDim;
+            targetHeight = Math.round((rawHeight / rawWidth) * maxDim);
+        } else {
+            targetHeight = maxDim;
+            targetWidth = Math.round((rawWidth / rawHeight) * maxDim);
+        }
+    }
+
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
 
     const ctx = canvas.getContext('2d');
     // Mirror image untuk kamera depan
-    ctx.translate(width, 0);
+    ctx.translate(targetWidth, 0);
     ctx.scale(-1, 1);
-    ctx.drawImage(video, 0, 0, width, height);
+    ctx.drawImage(video, 0, 0, targetWidth, targetHeight);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
 
     const typeLabel = hasCheckedIn.value ? 'Pulang' : 'Datang';
 
-    capturedPhoto.value = canvas.toDataURL('image/jpeg', 0.92);
+    // Kompresi JPEG kualitas 65% (hasil file hanya ~30 - 50 KB)
+    capturedPhoto.value = canvas.toDataURL('image/jpeg', 0.65);
     stopCamera();
-    triggerToast(`Foto selfie ${typeLabel.toLowerCase()} berhasil diambil!`);
+    triggerToast(`Foto selfie ${typeLabel.toLowerCase()} berhasil diambil (terkompresi ~40KB)!`);
 };
 
 const retakePhoto = () => {
@@ -268,7 +465,9 @@ const retakePhoto = () => {
 };
 
 // --- ATTENDANCE ACTIONS ---
-const todayAttendance = computed(() => todayEmployeeAttendance.value);
+const todayAttendance = computed(() => {
+    return props.todayAttendance || todayEmployeeAttendance.value;
+});
 
 const hasCheckedIn = computed(() => {
     return todayAttendance.value && todayAttendance.value.timeIn && todayAttendance.value.timeIn !== '-';
@@ -285,12 +484,16 @@ const attendanceStatusBadge = computed(() => {
 });
 
 const doClockIn = () => {
-    if (!currentEmployee.value?.isActive) {
+    if (!activeEmployee.value?.isActive) {
         alert('Akun Anda dinonaktifkan oleh administrator. Anda tidak dapat melakukan absensi.');
         return;
     }
     if (hasCheckedIn.value) {
         alert('Anda sudah melakukan absensi masuk hari ini!');
+        return;
+    }
+    if (!isWithinCheckinWindow.value) {
+        alert(`Presensi masuk saat ini ditutup. Batas waktu absen masuk untuk ${currentShiftSchedule.value.name} (${currentShiftSchedule.value.start} WITA) adalah pukul ${attendanceWindows.value.checkinStart} s/d ${attendanceWindows.value.checkinEnd} WITA (${activeFactory.value.checkin_early_minutes} menit sebelum s/d ${activeFactory.value.checkin_late_minutes} menit setelah jam shift).`);
         return;
     }
     if (!locationChecked.value || !inRadius.value) {
@@ -302,22 +505,34 @@ const doClockIn = () => {
         return;
     }
 
-    const rec = submitEmployeeAttendance({
-        employeeId: currentEmployee.value.id,
-        timeIn: currentTime.value.substring(0, 5),
-        photo: capturedPhoto.value,
-        lat: currentCoords.value?.lat || factorySettings.value.lat,
-        lng: currentCoords.value?.lng || factorySettings.value.lng,
-        distanceMeters: currentDistance.value || 0,
-    });
+    isSubmitting.value = true;
 
-    capturedPhoto.value = null; // Reset for clock out
-    triggerToast(`Presensi masuk berhasil! Status: ${rec.status} (${rec.points} poin).`);
+    router.post(route('employee.attendance.store'), {
+        latitude: currentCoords.value?.lat || activeFactory.value.lat,
+        longitude: currentCoords.value?.lng || activeFactory.value.lng,
+        photo: capturedPhoto.value,
+        is_mock: isMockLocation.value,
+    }, {
+        preserveScroll: true,
+        onSuccess: (page) => {
+            isSubmitting.value = false;
+            capturedPhoto.value = null;
+            triggerToast(page.props.flash?.success || 'Presensi masuk berhasil dicatat!');
+        },
+        onError: (errors) => {
+            isSubmitting.value = false;
+            alert(errors.message || Object.values(errors)[0] || 'Gagal menyimpan absensi masuk.');
+        },
+    });
 };
 
 const doClockOut = () => {
-    if (!currentEmployee.value?.isActive) {
+    if (!activeEmployee.value?.isActive) {
         alert('Akun Anda dinonaktifkan oleh administrator. Anda tidak dapat melakukan absensi.');
+        return;
+    }
+    if (!isWithinCheckoutWindow.value) {
+        alert(`Presensi pulang saat ini ditutup. Batas waktu absen pulang untuk ${currentShiftSchedule.value.name} (jam pulang ${currentShiftSchedule.value.end} WITA) adalah pukul ${attendanceWindows.value.checkoutStart} s/d ${attendanceWindows.value.checkoutEnd} WITA (${activeFactory.value.checkout_early_minutes} menit sebelum s/d ${activeFactory.value.checkout_late_minutes} menit setelah jam kepulangan).`);
         return;
     }
     if (!locationChecked.value || !inRadius.value) {
@@ -329,18 +544,25 @@ const doClockOut = () => {
         return;
     }
 
-    const timeOutStr = currentTime.value.substring(0, 5);
-    submitEmployeeClockOut({
-        employeeId: currentEmployee.value.id,
-        timeOut: timeOutStr,
-        photoOut: capturedPhoto.value,
-        lat: currentCoords.value?.lat || factorySettings.value.lat,
-        lng: currentCoords.value?.lng || factorySettings.value.lng,
-        distanceMeters: currentDistance.value || 0,
-    });
+    isSubmitting.value = true;
 
-    capturedPhoto.value = null;
-    triggerToast(`Presensi pulang pukul ${timeOutStr} WITA berhasil dicatat! Terima kasih atas kerja keras Anda.`);
+    router.post(route('employee.attendance.checkout'), {
+        latitude: currentCoords.value?.lat || activeFactory.value.lat,
+        longitude: currentCoords.value?.lng || activeFactory.value.lng,
+        photo: capturedPhoto.value,
+        is_mock: isMockLocation.value,
+    }, {
+        preserveScroll: true,
+        onSuccess: (page) => {
+            isSubmitting.value = false;
+            capturedPhoto.value = null;
+            triggerToast(page.props.flash?.success || 'Presensi pulang berhasil dicatat!');
+        },
+        onError: (errors) => {
+            isSubmitting.value = false;
+            alert(errors.message || Object.values(errors)[0] || 'Gagal menyimpan absensi pulang.');
+        },
+    });
 };
 
 // --- RIWAYAT PRESENSI MANDIRI KARYAWAN ---
@@ -348,9 +570,9 @@ const doClockOut = () => {
 </script>
 
 <template>
-    <Head title="Absensi Saya - Premium Es Kristal" />
+    <Head title="Catat Absensi - Premium Es Kristal" />
 
-    <div class="p-6 sm:p-8 max-w-7xl mx-auto w-full space-y-6">
+    <div class="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
             
             <!-- Toast Notification -->
             <div v-if="showToast" class="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-3 transition-all animate-bounce-subtle">
@@ -361,7 +583,7 @@ const doClockOut = () => {
             </div>
 
             <!-- Inactive Employee Alert Banner -->
-            <div v-if="!currentEmployee?.isActive" class="p-5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 flex items-start gap-3.5 shadow-xs">
+            <div v-if="!activeEmployee?.isActive" class="p-4 sm:p-5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 flex items-start gap-3.5 shadow-xs">
                 <div class="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center shrink-0 text-rose-600">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                 </div>
@@ -374,38 +596,29 @@ const doClockOut = () => {
             </div>
 
             <!-- Page Header -->
-            <div class="flex items-center justify-between">
+            <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div>
-                    <h1 class="text-2xl sm:text-[28px] font-extrabold text-slate-900 leading-tight">Absensi</h1>
+                    <h1 class="text-2xl sm:text-[28px] font-extrabold text-slate-900 leading-tight">Catat absensi</h1>
                     <p class="text-xs sm:text-sm text-slate-500 mt-1">
                         Presensi mandiri karyawan dengan verifikasi radius lokasi pabrik dan foto selfie kamera live.
                     </p>
                 </div>
-                <span class="px-3 py-1 text-xs font-semibold rounded-md border"
-                    :class="{
-                        'bg-slate-100 text-slate-500 border-slate-200': !currentEmployee?.isActive,
-                        'bg-emerald-50 text-emerald-700 border-emerald-200': currentEmployee?.isActive && hasCheckedOut,
-                        'bg-sky-50 text-sky-700 border-sky-200': currentEmployee?.isActive && hasCheckedIn && !hasCheckedOut,
-                        'bg-amber-50 text-amber-700 border-amber-200': currentEmployee?.isActive && !hasCheckedIn,
-                    }">
-                    {{ !currentEmployee?.isActive ? 'Nonaktif' : attendanceStatusBadge }}
-                </span>
             </div>
 
             <!-- Main Attendance Card -->
-            <div class="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 max-w-4xl shadow-xs"
-                :class="!currentEmployee?.isActive ? 'opacity-70 pointer-events-none select-none' : ''">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 md:p-8 max-w-4xl shadow-xs"
+                :class="!activeEmployee?.isActive ? 'opacity-70 pointer-events-none select-none' : ''">
                 
                 <!-- Card Header -->
                 <div class="flex items-start justify-between mb-4">
                     <div>
-                        <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+                        <h2 class="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
                             <span>Presensi hari ini</span>
-                            <span v-if="!currentEmployee?.isActive" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700">
+                            <span v-if="!activeEmployee?.isActive" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700">
                                 Nonaktif
                             </span>
                         </h2>
-                        <p class="text-xs text-slate-500 mt-0.5">{{ currentEmployee?.name }} • Divisi {{ currentEmployee?.division }} ({{ currentEmployee?.id }})</p>
+                        <p class="text-xs text-slate-500 mt-0.5">{{ activeEmployee?.name }} • Divisi {{ activeEmployee?.division }} ({{ activeEmployee?.id }})</p>
                     </div>
                     <span class="text-xs font-semibold px-2.5 py-1 rounded-md border"
                         :class="{
@@ -426,63 +639,21 @@ const doClockOut = () => {
                     <p class="text-sm text-slate-500 mt-1.5">{{ currentDate }}</p>
                 </div>
 
-                <!-- Shift Banner -->
-                <div class="bg-blue-50/70 border border-blue-100 rounded-xl p-3.5 flex items-center justify-between mb-6">
-                    <div class="flex items-center gap-2 text-blue-800 font-semibold text-sm">
-                        <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                        <span>Shift 1 (Operasional Pagi)</span>
-                    </div>
-                    <div class="text-sm text-blue-800 font-medium">08.00 – 17.00 WITA</div>
-                </div>
-
-                <!-- Step Tracker Flow Indicator -->
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-6">
-                    <!-- Step 1 Tracker -->
-                    <div class="p-3 rounded-xl border flex items-center gap-3 transition-colors"
-                        :class="inRadius ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : (locationChecked ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-blue-50 border-blue-200 text-blue-800')">
-                        <div class="w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs shrink-0"
-                            :class="inRadius ? 'bg-emerald-600 text-white' : (locationChecked ? 'bg-rose-600 text-white' : 'bg-blue-600 text-white')">
-                            <svg v-if="inRadius" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
-                            <svg v-else-if="locationChecked" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"></path></svg>
-                            <span v-else>1</span>
-                        </div>
-                        <div class="min-w-0">
-                            <p class="text-xs font-bold leading-tight">1. Periksa Lokasi</p>
-                            <p class="text-[11px] opacity-80 truncate">{{ inRadius ? 'Sesuai Radius' : (locationChecked ? 'Di Luar Radius' : 'Wajib Periksa') }}</p>
-                        </div>
-                    </div>
-
-                    <!-- Step 2 Tracker -->
-                    <div class="p-3 rounded-xl border flex items-center gap-3 transition-colors"
-                        :class="capturedPhoto ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : (inRadius ? 'bg-blue-50 border-blue-200 text-blue-800' : 'bg-slate-50 border-slate-200 text-slate-400')">
-                        <div class="w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs shrink-0"
-                            :class="capturedPhoto ? 'bg-emerald-600 text-white' : (inRadius ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500')">
-                            <svg v-if="capturedPhoto" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
-                            <span v-else>2</span>
-                        </div>
-                        <div class="min-w-0">
-                            <p class="text-xs font-bold leading-tight">2. Foto Selfie</p>
-                            <p class="text-[11px] opacity-80 truncate">{{ capturedPhoto ? 'Foto Siap' : (inRadius ? 'Kamera Dibuka' : 'Terkunci') }}</p>
-                        </div>
-                    </div>
-
-                    <!-- Step 3 Tracker -->
-                    <div class="p-3 rounded-xl border flex items-center gap-3 transition-colors"
-                        :class="hasCheckedIn ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : ((inRadius && capturedPhoto) ? 'bg-blue-50 border-blue-200 text-blue-800' : 'bg-slate-50 border-slate-200 text-slate-400')">
-                        <div class="w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs shrink-0"
-                            :class="hasCheckedIn ? 'bg-emerald-600 text-white' : ((inRadius && capturedPhoto) ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500')">
-                            <svg v-if="hasCheckedIn" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
-                            <span v-else>3</span>
-                        </div>
-                        <div class="min-w-0">
-                            <p class="text-xs font-bold leading-tight">3. Kirim Presensi</p>
-                            <p class="text-[11px] opacity-80 truncate">{{ hasCheckedIn ? 'Selesai' : ((inRadius && capturedPhoto) ? 'Siap Kirim' : 'Menunggu') }}</p>
+                <!-- Shift & Operational Time Banner -->
+                <div class="rounded-xl p-3.5 mb-4 border transition-all space-y-2 bg-blue-50/70 border-blue-100 text-blue-900">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex flex-wrap items-center gap-2 font-semibold text-xs sm:text-sm">
+                            <svg class="w-4 h-4 text-blue-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                            <span>Jadwal Anda: <strong>{{ currentShift.label }}</strong></span>
+                            <span v-if="currentShiftSchedule.start && currentShiftSchedule.end" class="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded-md font-bold">
+                                {{ currentShiftSchedule.start }} - {{ currentShiftSchedule.end }} WITA
+                            </span>
                         </div>
                     </div>
                 </div>
 
                 <!-- Camera Viewfinder Box -->
-                <div class="aspect-video w-full bg-slate-900 rounded-xl border border-slate-300 flex flex-col items-center justify-center mb-6 relative overflow-hidden group shadow-inner">
+                <div class="aspect-[3/4] sm:aspect-[4/3] md:aspect-video min-h-[380px] sm:min-h-[440px] max-h-[520px] w-full bg-slate-900 rounded-2xl border border-slate-300 flex flex-col items-center justify-center mb-6 relative overflow-hidden group shadow-inner">
                     
                     <!-- Hidden Canvas for Snapshot Capture -->
                     <canvas ref="canvasElement" class="hidden"></canvas>
@@ -490,37 +661,28 @@ const doClockOut = () => {
                     <!-- VIEW STATE 1: Foto berhasil diambil -->
                     <div v-if="capturedPhoto" class="relative w-full h-full flex items-center justify-center bg-black">
                         <img :src="capturedPhoto" alt="Selfie Absensi" class="w-full h-full object-cover" />
-                        <div class="absolute top-3 right-3 flex items-center gap-2">
-                            <button @click="retakePhoto" class="px-3 py-1.5 bg-slate-900/80 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg backdrop-blur-xs flex items-center gap-1.5 transition-colors">
+                        <div class="absolute top-3 right-3 flex items-center gap-2 z-10">
+                            <button @click="retakePhoto" class="px-3.5 py-2 bg-slate-900/80 hover:bg-slate-900 text-white text-xs font-semibold rounded-xl backdrop-blur-md flex items-center gap-1.5 transition-colors border border-white/10 shadow-md">
                                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
                                 <span>Ambil Ulang</span>
                             </button>
                         </div>
-                        <div class="absolute bottom-3 left-3 bg-emerald-600/90 text-white text-xs font-bold px-3 py-1 rounded-md flex items-center gap-1.5 shadow-sm">
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
-                            <span>Foto Kamera Asli Siap untuk Absen {{ hasCheckedIn ? 'Pulang' : 'Masuk' }}</span>
+                        <div class="absolute bottom-3 inset-x-3 sm:inset-x-auto sm:left-3 bg-emerald-600/90 backdrop-blur-md text-white text-xs font-bold px-3.5 py-2 rounded-xl flex items-center justify-center sm:justify-start gap-1.5 shadow-md">
+                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
+                            <span>Foto Siap untuk Absen {{ hasCheckedIn ? 'Pulang' : 'Masuk' }}</span>
                         </div>
                     </div>
 
                     <!-- VIEW STATE 2: Kamera Live Aktif (Hanya bisa dibuka jika inRadius == true) -->
                     <div v-else-if="cameraActive" class="relative w-full h-full flex items-center justify-center bg-black">
                         <video ref="videoElement" autoplay playsinline muted class="w-full h-full object-cover transform -scale-x-100"></video>
-                        
-                        <!-- Face Oval Alignment Guide -->
-                        <div class="absolute inset-0 pointer-events-none flex items-center justify-center">
-                            <div class="w-44 h-60 border-2 border-dashed border-sky-400 rounded-full flex flex-col items-center justify-end pb-4 bg-sky-500/10 shadow-2xl">
-                                <span class="bg-slate-900/80 text-sky-200 text-[10px] font-bold px-2 py-0.5 rounded-full backdrop-blur-xs">
-                                    Posisikan Wajah Anda ({{ hasCheckedIn ? 'Pulang' : 'Datang' }})
-                                </span>
-                            </div>
-                        </div>
 
                         <!-- Camera Action Bar Overlay -->
-                        <div class="absolute bottom-4 inset-x-0 flex items-center justify-center gap-4 z-20">
-                            <button @click="stopCamera" class="px-4 py-2 bg-slate-800/90 hover:bg-slate-700 text-white text-xs font-semibold rounded-lg backdrop-blur-xs transition-colors">
+                        <div class="absolute bottom-3 sm:bottom-4 inset-x-0 flex flex-col-reverse sm:flex-row items-center justify-center gap-2 sm:gap-4 px-4 z-20">
+                            <button @click="stopCamera" class="w-full sm:w-auto px-4 py-2.5 sm:py-2 bg-slate-900/80 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl backdrop-blur-md transition-colors border border-white/10">
                                 Tutup Kamera
                             </button>
-                            <button @click="takePhoto" class="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-lg shadow-lg flex items-center gap-2 transition-all active:scale-95">
+                            <button @click="takePhoto" class="w-full sm:w-auto px-6 py-3 sm:py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl shadow-lg flex items-center justify-center gap-2 transition-all active:scale-95 border border-blue-400/30">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path></svg>
                                 <span>Ambil Foto Selfie {{ hasCheckedIn ? 'Pulang' : 'Masuk' }}</span>
                             </button>
@@ -528,74 +690,50 @@ const doClockOut = () => {
                     </div>
 
                     <!-- VIEW STATE 3: Lokasi belum diperiksa (Kamera Terkunci) -->
-                    <div v-else-if="!locationChecked" class="text-center p-8 flex flex-col items-center justify-center space-y-3">
-                        <div class="w-16 h-16 rounded-full bg-slate-800/90 border border-slate-700 flex items-center justify-center text-sky-400">
-                            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <div v-else-if="!locationChecked" class="text-center p-6 sm:p-8 flex flex-col items-center justify-center space-y-3">
+                        <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-slate-800/90 border border-slate-700 flex items-center justify-center text-sky-400">
+                            <svg class="w-7 h-7 sm:w-8 sm:h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
                             </svg>
                         </div>
                         <div>
-                            <p class="text-base font-bold text-white">Langkah 1: Periksa Lokasi Terlebih Dahulu</p>
+                            <p class="text-sm sm:text-base font-bold text-white">Langkah 1: Periksa Lokasi Terlebih Dahulu</p>
                             <p class="text-xs text-slate-400 max-w-sm mt-1 leading-relaxed">
                                 Kamera selfie akan otomatis terbuka setelah sistem memverifikasi bahwa koordinat GPS Anda berada di dalam radius pabrik.
                             </p>
                         </div>
-                        <div class="flex flex-wrap items-center justify-center gap-3 pt-2">
-                            <button @click="checkLocation" :disabled="isCheckingLocation" 
-                                class="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl shadow-md flex items-center gap-2 transition-all active:scale-95 disabled:opacity-50">
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
-                                <span>{{ isCheckingLocation ? 'Memeriksa Lokasi GPS...' : '📍 Periksa Lokasi GPS Sekarang' }}</span>
-                            </button>
-                            <button @click="startCamera(true)" 
-                                class="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-semibold rounded-xl border border-slate-700 flex items-center gap-1.5 transition-colors">
-                                <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path></svg>
-                                <span>Buka Kamera (Mode Uji Coba)</span>
-                            </button>
-                        </div>
                     </div>
 
                     <!-- VIEW STATE 4: Lokasi Di Luar Radius (Kamera Ditolak / Dilarang) -->
-                    <div v-else-if="locationChecked && !inRadius" class="text-center p-8 flex flex-col items-center justify-center space-y-3 bg-rose-950/40 w-full h-full">
-                        <div class="w-16 h-16 rounded-full bg-rose-900/60 border border-rose-700/80 flex items-center justify-center text-rose-400 animate-pulse">
-                            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <div v-else-if="locationChecked && !inRadius" class="text-center p-6 sm:p-8 flex flex-col items-center justify-center space-y-3 bg-rose-950/40 w-full h-full">
+                        <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-rose-900/60 border border-rose-700/80 flex items-center justify-center text-rose-400 animate-pulse">
+                            <svg class="w-7 h-7 sm:w-8 sm:h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"></path>
                             </svg>
                         </div>
                         <div>
-                            <p class="text-base font-bold text-rose-200">Di Luar Radius Pabrik</p>
+                            <p class="text-sm sm:text-base font-bold text-rose-200">Di Luar Radius Pabrik</p>
                             <p class="text-xs text-rose-300/90 max-w-md mt-1.5 leading-relaxed">
-                                Anda terdeteksi berjarak <strong class="text-white">{{ currentDistance !== null ? currentDistance + ' meter' : 'jauh' }}</strong> dari pabrik (Batas toleransi: {{ factorySettings.radius }} meter). 
+                                Anda terdeteksi berjarak <strong class="text-white">{{ currentDistance !== null ? currentDistance + ' meter' : 'jauh' }}</strong> dari pabrik (Batas toleransi: {{ activeFactory.radius }} meter). 
                                 Sesuai SOP, absensi wajib dilakukan di dalam radius pabrik.
                             </p>
                         </div>
                         <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-                            <button @click="checkLocation" :disabled="isCheckingLocation" 
-                                class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl border border-slate-700 flex items-center gap-1.5 transition-colors">
+                            <button @click="checkLocation" :disabled="isCheckingLocation || !isWithinShiftWindow" 
+                                class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl border border-slate-700 flex items-center gap-1.5 transition-colors">
                                 <svg class="w-3.5 h-3.5 text-rose-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
                                 <span>Periksa Ulang GPS</span>
-                            </button>
-                            <!-- Tombol Penyelaras Titik Pabrik (Pengujian Nyata di Perangkat Penguji) -->
-                            <button v-if="currentCoords" @click="setFactoryToCurrentLocation" 
-                                class="px-3.5 py-2 bg-emerald-600/90 hover:bg-emerald-600 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition-all active:scale-95">
-                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"></path></svg>
-                                <span>Setel Pabrik ke Lokasi Saya (Jadikan Valid)</span>
-                            </button>
-                            <!-- Tombol Mode Uji Coba Buka Kamera -->
-                            <button @click="startCamera(true)" 
-                                class="px-3.5 py-2 bg-blue-600/90 hover:bg-blue-600 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition-all active:scale-95">
-                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path></svg>
-                                <span>Buka Kamera (Mode Uji Coba)</span>
                             </button>
                         </div>
                     </div>
 
                     <!-- VIEW STATE 5: Lokasi Dalam Radius & Siap Buka Kamera -->
-                    <div v-else class="text-center p-8 flex flex-col items-center justify-center space-y-3">
-                        <div class="w-16 h-16 rounded-full bg-emerald-900/40 border border-emerald-600/50 flex items-center justify-center text-emerald-400">
-                            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path></svg>
+                    <div v-else class="text-center p-6 sm:p-8 flex flex-col items-center justify-center space-y-3">
+                        <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-emerald-900/40 border border-emerald-600/50 flex items-center justify-center text-emerald-400">
+                            <svg class="w-7 h-7 sm:w-8 sm:h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path></svg>
                         </div>
                         <div>
-                            <p class="text-base font-bold text-white">Lokasi Valid di Area Pabrik</p>
+                            <p class="text-sm sm:text-base font-bold text-white">Lokasi Valid di Area Pabrik</p>
                             <p class="text-xs text-slate-300 mt-1">Jarak Anda {{ currentDistance !== null ? currentDistance + ' meter' : 'terverifikasi' }}. Silakan buka kamera untuk mengambil foto selfie.</p>
                         </div>
                         <div v-if="cameraError" class="max-w-md bg-rose-500/20 text-rose-300 text-xs px-3 py-2 rounded-lg border border-rose-500/30">
@@ -614,34 +752,34 @@ const doClockOut = () => {
 
                 <!-- Action Bar & Geolocation Status -->
                 <div class="space-y-4 mb-6">
-                    <div class="flex flex-wrap items-center gap-3">
+                    <div class="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
                         <!-- Periksa Lokasi Button -->
                         <button @click="checkLocation" :disabled="isCheckingLocation" 
-                            class="bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold px-4 py-2.5 rounded-lg transition-colors flex items-center gap-2 text-sm shadow-xs disabled:opacity-50">
+                            class="w-full sm:w-auto justify-center bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold px-4 py-2.5 rounded-lg transition-colors flex items-center gap-2 text-sm shadow-xs disabled:opacity-50">
                             <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
                             <span>{{ isCheckingLocation ? 'Memeriksa GPS...' : 'Periksa Lokasi GPS' }}</span>
                         </button>
                         
-                        <!-- Absen Masuk Button (Active only when inRadius AND capturedPhoto exists) -->
+                        <!-- Absen Masuk Button (Active only when inRadius AND capturedPhoto exists AND within check-in window) -->
                         <button v-if="!hasCheckedIn" @click="doClockIn" 
-                            :disabled="!inRadius || !capturedPhoto"
-                            class="font-semibold px-6 py-2.5 rounded-lg transition-all flex items-center gap-2 text-sm shadow-xs"
-                            :class="inRadius && capturedPhoto ? 'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer active:scale-95' : 'bg-slate-200 text-slate-400 cursor-not-allowed'">
+                            :disabled="!inRadius || !capturedPhoto || !isWithinCheckinWindow"
+                            class="w-full sm:w-auto justify-center font-semibold px-6 py-2.5 rounded-lg transition-all flex items-center gap-2 text-sm shadow-xs"
+                            :class="inRadius && capturedPhoto && isWithinCheckinWindow ? 'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer active:scale-95' : 'bg-slate-200 text-slate-400 cursor-not-allowed'">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"></path></svg>
                             <span>Absen Masuk</span>
                         </button>
 
-                        <!-- Absen Pulang Button (Active only when inRadius AND capturedPhoto exists) -->
+                        <!-- Absen Pulang Button (Active only when inRadius AND capturedPhoto exists AND within check-out window) -->
                         <button v-else-if="!hasCheckedOut" @click="doClockOut" 
-                            :disabled="!inRadius || !capturedPhoto"
-                            class="font-semibold px-6 py-2.5 rounded-lg transition-all flex items-center gap-2 text-sm shadow-xs"
-                            :class="inRadius && capturedPhoto ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer active:scale-95' : 'bg-slate-200 text-slate-400 cursor-not-allowed'">
+                            :disabled="!inRadius || !capturedPhoto || !isWithinCheckoutWindow"
+                            class="w-full sm:w-auto justify-center font-semibold px-6 py-2.5 rounded-lg transition-all flex items-center gap-2 text-sm shadow-xs"
+                            :class="inRadius && capturedPhoto && isWithinCheckoutWindow ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer active:scale-95' : 'bg-slate-200 text-slate-400 cursor-not-allowed'">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg>
                             <span>Absen Pulang</span>
                         </button>
 
                         <!-- Completed Badge -->
-                        <div v-else class="bg-emerald-50 text-emerald-700 border border-emerald-200 px-4 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2">
+                        <div v-else class="w-full sm:w-auto justify-center bg-emerald-50 text-emerald-700 border border-emerald-200 px-4 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2">
                             <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
                             <span>Presensi Lengkap (Hari Ini Selesai)</span>
                         </div>
@@ -679,23 +817,5 @@ const doClockOut = () => {
                 </div>
 
             </div>
-
-            <!-- Link Banner ke Navigasi Riwayat Presensi -->
-            <div class="bg-white rounded-2xl border border-slate-200 p-5 max-w-5xl shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                    </div>
-                    <div>
-                        <h3 class="text-sm font-bold text-slate-900">Lihat Rekapitulasi Riwayat Presensi Anda</h3>
-                        <p class="text-xs text-slate-500">Pantau seluruh catatan kehadiran masuk, pulang, status, dan riwayat foto selfie sebelumnya.</p>
-                    </div>
-                </div>
-                <Link href="/employee/history" class="px-4 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-xs rounded-xl border border-blue-200 transition-colors flex items-center gap-1.5 shrink-0 shadow-2xs">
-                    <span>Buka Riwayat Presensi</span>
-                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
-                </Link>
-            </div>
-
     </div>
 </template>

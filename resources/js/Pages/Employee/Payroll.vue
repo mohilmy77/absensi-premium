@@ -1,11 +1,30 @@
 <script setup>
-import { Head } from '@inertiajs/vue3';
+import { Head, usePage } from '@inertiajs/vue3';
 import { ref, computed } from 'vue';
 import { currentEmployee, payrollAdjustments } from '@/stores/appState.js';
 
+const props = defineProps({
+    payroll: { type: Object, default: () => null },
+});
+
+const page = usePage();
+const currentUser = computed(() => {
+    const authUser = page.props.auth?.user;
+    if (authUser) {
+        return {
+            id: authUser.nik || authUser.id,
+            name: authUser.name,
+            division: authUser.employee_profile?.division || 'Produksi',
+            isActive: authUser.is_active !== false,
+            points: authUser.employee_profile?.points_balance || 0,
+        };
+    }
+    return currentEmployee.value;
+});
+
 const pointsData = computed(() => {
-    const isActive = currentEmployee.value.isActive !== false;
-    const pts = isActive ? (currentEmployee.value.points || 270) : 0;
+    const isActive = currentUser.value.isActive !== false;
+    const pts = isActive ? (props.payroll?.totalPoints ?? (currentUser.value.points || 270)) : 0;
     const max = 900;
     const progressPercentage = Math.min(100, Math.round((pts / max) * 100));
 
@@ -52,8 +71,37 @@ const pointsData = computed(() => {
 });
 
 const salaryData = computed(() => {
+    const isActive = currentUser.value.isActive !== false;
+
+    if (props.payroll) {
+        const daysWorked = isActive ? props.payroll.daysPresent : 0;
+        const dailyWage = props.payroll.dailyWage || 50000;
+        const grossSalary = isActive ? props.payroll.basePay : 0;
+        const rewardBonus = isActive ? props.payroll.rewardBonus : 0;
+        const deductions = isActive ? props.payroll.penaltiesTotal : 0;
+        const totalSalary = isActive ? props.payroll.netSalary : 0;
+
+        const months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+        const monthName = months[(props.payroll.month || 10) - 1];
+        const year = props.payroll.year || 2026;
+
+        return {
+            isActive,
+            period: isActive ? `Periode ${monthName} ${year} • ${props.payroll.status || 'Sementara'}` : `Periode ${monthName} ${year} • Ditangguhkan`,
+            daysWorked,
+            dailyWage,
+            baseWage: isActive ? `Rp ${grossSalary.toLocaleString('id-ID')}` : 'Rp 0',
+            rewardBonus: isActive ? `+ Rp ${rewardBonus.toLocaleString('id-ID')}` : '+ Rp 0',
+            deductions: isActive ? `- Rp ${deductions.toLocaleString('id-ID')}` : '- Rp 0',
+            totalSalary: isActive ? `Rp ${totalSalary.toLocaleString('id-ID')}` : 'Rp 0 (Ditangguhkan)',
+            grossSalary,
+            totalReward: rewardBonus,
+            deductionsNum: deductions,
+            totalSalaryNum: totalSalary,
+        };
+    }
+
     const emp = currentEmployee.value;
-    const isActive = emp.isActive !== false;
     const daysWorked = isActive ? 9 : 0;
     const dailyWage = Number(emp.wage) || 60000;
     const grossSalary = isActive ? (daysWorked * dailyWage) : 0;
@@ -92,12 +140,12 @@ const salaryData = computed(() => {
 </script>
 
 <template>
-    <Head title="Poin & Gaji Saya - Premium Es Kristal" />
+    <Head title="Poin Saya - Premium Es Kristal" />
 
-    <div class="p-6 sm:p-8 max-w-7xl mx-auto w-full space-y-6">
+    <div class="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
             
             <!-- Inactive Employee Alert Banner -->
-            <div v-if="!currentEmployee.isActive" class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 flex items-center gap-3 shadow-xs">
+            <div v-if="!currentUser.isActive" class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 flex items-center gap-3 shadow-xs">
                 <div class="w-8 h-8 rounded-lg bg-rose-100 flex items-center justify-center shrink-0 text-rose-600 font-bold">!</div>
                 <div class="text-xs">
                     <strong class="font-bold">Status Akun: Nonaktif.</strong> Seluruh hak estimasi upah dan reward poin ditangguhkan oleh administrator.
@@ -107,17 +155,14 @@ const salaryData = computed(() => {
             <!-- Page Header -->
             <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                 <div>
-                    <h1 class="text-2xl sm:text-[28px] font-extrabold text-slate-900 leading-tight">Poin & gaji saya</h1>
+                    <h1 class="text-2xl sm:text-[28px] font-extrabold text-slate-900 leading-tight">Poin Kehadiran saya</h1>
                     <p class="text-xs sm:text-sm text-slate-500 mt-1">
-                        Rincian poin kehadiran real-time dan estimasi gaji berjalan Oktober 2026.
+                        Rincian poin kehadiran real-time • {{ currentUser.name }}.
                     </p>
                 </div>
                 <div class="flex items-center gap-2">
-                    <span v-if="!currentEmployee.isActive" class="px-2.5 py-1 bg-rose-100 text-rose-700 text-xs font-bold rounded-md border border-rose-200">
+                    <span v-if="!currentUser.isActive" class="px-2.5 py-1 bg-rose-100 text-rose-700 text-xs font-bold rounded-md border border-rose-200">
                         Nonaktif
-                    </span>
-                    <span class="px-3 py-1 bg-blue-50 text-blue-700 text-xs font-semibold rounded-md border border-blue-200/80">
-                        {{ currentEmployee.division }} ({{ currentEmployee.id }})
                     </span>
                 </div>
             </div>
@@ -126,18 +171,17 @@ const salaryData = computed(() => {
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-5xl">
                 
                 <!-- Left Card: Poin kehadiran -->
-                <div class="bg-white rounded-2xl border border-slate-200 p-6 sm:p-7 shadow-xs flex flex-col justify-between">
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 shadow-xs flex flex-col justify-between">
                     <div>
                         <!-- Header -->
                         <div class="flex items-center gap-2 text-base font-bold text-slate-900">
                             <svg class="w-5 h-5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"></path></svg>
                             <span>Poin kehadiran</span>
                         </div>
-                        <p class="text-xs text-slate-400 mt-1 mb-4">Oktober 2026 • {{ currentEmployee.name }}</p>
 
                         <!-- Large Stat -->
                         <div class="flex items-baseline gap-1.5 mb-3">
-                            <span class="text-4xl sm:text-[40px] font-black text-slate-900 leading-none">{{ pointsData.current }}</span>
+                            <span class="text-3xl sm:text-[40px] font-black text-slate-900 leading-none">{{ pointsData.current }}</span>
                             <span class="text-sm font-medium text-slate-500">/ {{ pointsData.max }} poin</span>
                         </div>
 
@@ -165,46 +209,6 @@ const salaryData = computed(() => {
                         </div>
                     </div>
                 </div>
-
-                <!-- Right Card: Estimasi gaji -->
-                <div class="bg-white rounded-2xl border border-slate-200 p-6 sm:p-7 shadow-xs flex flex-col justify-between">
-                    <div>
-                        <!-- Header -->
-                        <div class="flex items-center gap-2 text-base font-bold text-slate-900">
-                            <svg class="w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"></path></svg>
-                            <span>Estimasi gaji</span>
-                        </div>
-                        <p class="text-xs text-slate-400 mt-1 mb-4">{{ salaryData.period }}</p>
-
-                        <!-- Breakdown Rows -->
-                        <div class="space-y-3.5 text-sm">
-                            <div class="flex items-center justify-between">
-                                <span class="text-slate-600">Gaji ({{ salaryData.daysWorked }} hari x Rp {{ salaryData.dailyWage.toLocaleString('id-ID') }})</span>
-                                <span class="text-slate-900 font-medium">{{ salaryData.baseWage }}</span>
-                            </div>
-                            <div class="flex items-center justify-between">
-                                <span class="text-slate-600">Reward poin & bonus</span>
-                                <span class="text-emerald-600 font-medium">{{ salaryData.rewardBonus }}</span>
-                            </div>
-                            <div class="flex items-center justify-between">
-                                <span class="text-slate-600">Potongan & denda</span>
-                                <span class="text-rose-500 font-medium">{{ salaryData.deductions }}</span>
-                            </div>
-
-                            <!-- Total Divider -->
-                            <div class="pt-4 border-t border-slate-100 flex items-center justify-between">
-                                <span class="text-base font-bold text-slate-900">Total</span>
-                                <span class="text-2xl font-bold text-slate-900">{{ salaryData.totalSalary }}</span>
-                            </div>
-                        </div>
-
-                        <!-- Disclaimer -->
-                        <p class="text-xs text-slate-400 mt-8 leading-relaxed">
-                            Estimasi berdasarkan hari dibayar dan aturan reward yang berjalan. Slip resmi diterbitkan akhir periode.
-                        </p>
-                    </div>
-                </div>
-
             </div>
 
         </div>

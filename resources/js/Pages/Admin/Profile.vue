@@ -1,19 +1,34 @@
 <script setup>
-import { Head } from '@inertiajs/vue3';
+import { Head, useForm, usePage } from '@inertiajs/vue3';
 import { ref, computed } from 'vue';
 import { adminProfile, updateAdminProfile } from '@/stores/appState.js';
 
+const props = defineProps({
+    profile: Object,
+});
+
+const page = usePage();
+const authUser = computed(() => page.props.auth?.user);
+
+const currentAdmin = computed(() => {
+    const name = props.profile?.name || authUser.value?.name || adminProfile.value.name;
+    const email = props.profile?.email || authUser.value?.email || adminProfile.value.email;
+    const avatar = props.profile?.avatar || authUser.value?.avatar || (name ? name.substring(0, 2).toUpperCase() : 'AD');
+    const role = authUser.value?.role === 'admin' ? 'Super Administrator' : 'Administrator';
+    return { name, email, avatar, role };
+});
+
 // Profile Form State
-const profileForm = ref({
-    name: adminProfile.value.name,
-    email: adminProfile.value.email,
+const profileForm = useForm({
+    name: props.profile?.name || authUser.value?.name || adminProfile.value.name,
+    email: props.profile?.email || authUser.value?.email || adminProfile.value.email,
 });
 
 // Password Form State
-const passwordForm = ref({
-    currentPassword: '',
-    newPassword: '',
-    confirmPassword: '',
+const passwordForm = useForm({
+    current_password: '',
+    password: '',
+    password_confirmation: '',
 });
 
 // Password Visibility Toggles
@@ -27,9 +42,6 @@ const toastMessage = ref('');
 const profileError = ref('');
 const passwordError = ref('');
 
-const isSavingProfile = ref(false);
-const isSavingPassword = ref(false);
-
 const triggerToast = (msg) => {
     toastMessage.value = msg;
     showToast.value = true;
@@ -39,40 +51,44 @@ const triggerToast = (msg) => {
 };
 
 // Validation for Password
-const isPasswordMinLength = computed(() => passwordForm.value.newPassword.length >= 8);
-const isPasswordMatching = computed(() => passwordForm.value.newPassword && passwordForm.value.confirmPassword && passwordForm.value.newPassword === passwordForm.value.confirmPassword);
+const isPasswordMinLength = computed(() => passwordForm.password.length >= 8);
+const isPasswordMatching = computed(() => passwordForm.password && passwordForm.password_confirmation && passwordForm.password === passwordForm.password_confirmation);
 const isPasswordFormValid = computed(() => {
-    return passwordForm.value.currentPassword && isPasswordMinLength.value && isPasswordMatching.value;
+    return passwordForm.current_password && isPasswordMinLength.value && isPasswordMatching.value;
 });
 
 // Submit Profile Changes
 const saveProfile = () => {
     profileError.value = '';
-    if (!profileForm.value.name.trim()) {
+    if (!profileForm.name.trim()) {
         profileError.value = 'Nama administrator tidak boleh kosong.';
         return;
     }
-    if (!profileForm.value.email.trim() || !profileForm.value.email.includes('@')) {
+    if (!profileForm.email.trim() || !profileForm.email.includes('@')) {
         profileError.value = 'Format email administrator tidak valid.';
         return;
     }
 
-    isSavingProfile.value = true;
-    setTimeout(() => {
-        updateAdminProfile({
-            name: profileForm.value.name.trim(),
-            email: profileForm.value.email.trim(),
-        });
-        isSavingProfile.value = false;
-        triggerToast('Informasi profil administrator berhasil diperbarui!');
-    }, 500);
+    profileForm.put(route('admin.profile.update'), {
+        preserveScroll: true,
+        onSuccess: () => {
+            updateAdminProfile({
+                name: profileForm.name.trim(),
+                email: profileForm.email.trim(),
+            });
+            triggerToast('Informasi profil administrator berhasil diperbarui!');
+        },
+        onError: (errors) => {
+            profileError.value = Object.values(errors)[0] || 'Gagal memperbarui profil.';
+        },
+    });
 };
 
 // Submit Password Change
 const savePassword = () => {
     passwordError.value = '';
 
-    if (!passwordForm.value.currentPassword) {
+    if (!passwordForm.current_password) {
         passwordError.value = 'Mohon masukkan kata sandi saat ini.';
         return;
     }
@@ -85,21 +101,29 @@ const savePassword = () => {
         return;
     }
 
-    isSavingPassword.value = true;
-    setTimeout(() => {
-        isSavingPassword.value = false;
-        passwordForm.value.currentPassword = '';
-        passwordForm.value.newPassword = '';
-        passwordForm.value.confirmPassword = '';
-        triggerToast('Kata sandi administrator berhasil diperbarui!');
-    }, 600);
+    passwordForm.put(route('admin.password.update'), {
+        preserveScroll: true,
+        onSuccess: () => {
+            passwordForm.reset();
+            triggerToast('Kata sandi administrator berhasil diperbarui!');
+        },
+        onError: (errors) => {
+            if (errors.current_password) {
+                passwordError.value = errors.current_password;
+            } else if (errors.password) {
+                passwordError.value = errors.password;
+            } else {
+                passwordError.value = Object.values(errors)[0] || 'Gagal memperbarui kata sandi.';
+            }
+        },
+    });
 };
 </script>
 
 <template>
     <Head title="Profil Admin" />
 
-    <div class="p-6 sm:p-8 max-w-[1200px] mx-auto w-full space-y-6 font-sans">
+    <div class="p-4 sm:p-6 lg:p-8 max-w-[1200px] mx-auto w-full space-y-6 font-sans">
         
         <!-- Toast Notification -->
         <div v-if="showToast" class="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-3 transition-all animate-bounce-subtle">
@@ -124,25 +148,19 @@ const savePassword = () => {
         </div>
 
         <!-- Admin Overview Identity Card -->
-        <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
             <div class="flex items-center gap-4">
-                <div class="w-16 h-16 rounded-2xl bg-gradient-to-tr from-blue-700 to-sky-500 text-white flex items-center justify-center font-extrabold text-xl shadow-md shrink-0">
-                    {{ adminProfile.avatar || 'AP' }}
+                <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-tr from-blue-700 to-sky-500 text-white flex items-center justify-center font-extrabold text-lg sm:text-xl shadow-md shrink-0">
+                    {{ currentAdmin.avatar || 'AD' }}
                 </div>
                 <div>
-                    <h2 class="text-lg font-bold text-slate-900 leading-tight">{{ adminProfile.name }}</h2>
-                    <p class="text-xs text-slate-500 mt-1 flex items-center gap-2">
-                        <span>{{ adminProfile.email }}</span>
+                    <h2 class="text-base sm:text-lg font-bold text-slate-900 leading-tight">{{ currentAdmin.name }}</h2>
+                    <p class="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-1.5 sm:gap-2">
+                        <span>{{ currentAdmin.email }}</span>
                         <span>•</span>
-                        <span class="font-semibold text-blue-600">{{ adminProfile.role }}</span>
+                        <span class="font-semibold text-blue-600">{{ currentAdmin.role }}</span>
                     </p>
                 </div>
-            </div>
-            <div class="flex items-center gap-2">
-                <span class="px-3 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md text-xs font-bold flex items-center gap-1.5">
-                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                    Akun Aktif
-                </span>
             </div>
         </div>
 
@@ -150,7 +168,7 @@ const savePassword = () => {
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
             
             <!-- SECTION 1: GANTI NAMA & EMAIL -->
-            <div class="bg-white rounded-2xl border border-slate-200 p-6 sm:p-7 shadow-xs flex flex-col justify-between">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 sm:p-7 shadow-xs flex flex-col justify-between">
                 <div>
                     <div class="flex items-center gap-2.5 pb-4 border-b border-slate-100 mb-5">
                         <div class="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
@@ -188,13 +206,13 @@ const savePassword = () => {
                         </div>
 
                         <div class="pt-3">
-                            <button type="submit" :disabled="isSavingProfile"
-                                class="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-xs sm:text-sm rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50">
-                                <svg v-if="isSavingProfile" class="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
+                            <button type="submit" :disabled="profileForm.processing"
+                                class="w-full sm:w-auto justify-center px-5 py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-xs sm:text-sm rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50">
+                                <svg v-if="profileForm.processing" class="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
                                     <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                                     <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
                                 </svg>
-                                <span>{{ isSavingProfile ? 'Menyimpan...' : 'Simpan Perubahan Profil' }}</span>
+                                <span>{{ profileForm.processing ? 'Menyimpan...' : 'Simpan Perubahan Profil' }}</span>
                             </button>
                         </div>
                     </form>
@@ -202,7 +220,7 @@ const savePassword = () => {
             </div>
 
             <!-- SECTION 2: GANTI PASSWORD ADMIN -->
-            <div class="bg-white rounded-2xl border border-slate-200 p-6 sm:p-7 shadow-xs flex flex-col justify-between">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 sm:p-7 shadow-xs flex flex-col justify-between">
                 <div>
                     <div class="flex items-center gap-2.5 pb-4 border-b border-slate-100 mb-5">
                         <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
@@ -226,7 +244,7 @@ const savePassword = () => {
                                 Kata Sandi Saat Ini <span class="text-rose-500">*</span>
                             </label>
                             <div class="relative">
-                                <input id="admin_current_password" v-model="passwordForm.currentPassword" 
+                                <input id="admin_current_password" v-model="passwordForm.current_password" 
                                     :type="showCurrentPassword ? 'text' : 'password'" required
                                     placeholder="Masukkan kata sandi saat ini"
                                     class="w-full pl-3.5 pr-10 py-2.5 text-xs sm:text-sm border border-slate-200 rounded-xl bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all font-medium text-slate-800">
@@ -244,7 +262,7 @@ const savePassword = () => {
                                 Kata Sandi Baru <span class="text-rose-500">*</span>
                             </label>
                             <div class="relative">
-                                <input id="admin_new_password" v-model="passwordForm.newPassword" 
+                                <input id="admin_new_password" v-model="passwordForm.password" 
                                     :type="showNewPassword ? 'text' : 'password'" required
                                     placeholder="Minimal 8 karakter baru"
                                     class="w-full pl-3.5 pr-10 py-2.5 text-xs sm:text-sm border border-slate-200 rounded-xl bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all font-medium text-slate-800">
@@ -262,7 +280,7 @@ const savePassword = () => {
                                 Konfirmasi Kata Sandi Baru <span class="text-rose-500">*</span>
                             </label>
                             <div class="relative">
-                                <input id="admin_confirm_password" v-model="passwordForm.confirmPassword" 
+                                <input id="admin_confirm_password" v-model="passwordForm.password_confirmation" 
                                     :type="showConfirmPassword ? 'text' : 'password'" required
                                     placeholder="Ulangi kata sandi baru"
                                     class="w-full pl-3.5 pr-10 py-2.5 text-xs sm:text-sm border border-slate-200 rounded-xl bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all font-medium text-slate-800">
@@ -287,13 +305,13 @@ const savePassword = () => {
                         </div>
 
                         <div class="pt-2">
-                            <button type="submit" :disabled="!isPasswordFormValid || isSavingPassword"
-                                class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold text-xs sm:text-sm rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
-                                <svg v-if="isSavingPassword" class="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
+                            <button type="submit" :disabled="!isPasswordFormValid || passwordForm.processing"
+                                class="w-full sm:w-auto justify-center px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold text-xs sm:text-sm rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                                <svg v-if="passwordForm.processing" class="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
                                     <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                                     <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
                                 </svg>
-                                <span>{{ isSavingPassword ? 'Menyimpan...' : 'Perbarui Password Admin' }}</span>
+                                <span>{{ passwordForm.processing ? 'Menyimpan...' : 'Perbarui Password Admin' }}</span>
                             </button>
                         </div>
                     </form>

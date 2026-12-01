@@ -1,5 +1,5 @@
 <script setup>
-import { Head } from '@inertiajs/vue3';
+import { Head, router } from '@inertiajs/vue3';
 import { ref, computed, watch } from 'vue';
 import { 
     employees, 
@@ -8,6 +8,12 @@ import {
     saveAllSchedules 
 } from '@/stores/appState.js';
 
+const props = defineProps({
+    dates: { type: Array, default: () => [] },
+    matrix: { type: Array, default: () => [] },
+    currentStart: { type: String, default: '' },
+});
+
 const searchQuery = ref('');
 const selectedDivision = ref('Semua divisi');
 const divisions = ['Semua divisi', 'Produksi', 'Kasir', 'Supervisor', 'Driver'];
@@ -15,7 +21,19 @@ const divisions = ['Semua divisi', 'Produksi', 'Kasir', 'Supervisor', 'Driver'];
 // Week navigation
 const weekOffset = ref(0); // 0 = current week, -1 = last week, +1 = next week
 
+const dayNamesMap = {
+    'Mon': 'Sen', 'Tue': 'Sel', 'Wed': 'Rab', 'Thu': 'Kam', 'Fri': 'Jum', 'Sat': 'Sab', 'Sun': 'Min',
+};
+
 const weekDates = computed(() => {
+    if (props.dates && props.dates.length > 0) {
+        return props.dates.map(d => ({
+            name: dayNamesMap[d.day] || d.day,
+            date: d.formatted,
+            fullDate: d.date,
+        }));
+    }
+
     const baseDate = new Date(2026, 9, 5); // Monday 5 Oct 2026
     baseDate.setDate(baseDate.getDate() + (weekOffset.value * 7));
 
@@ -35,16 +53,27 @@ const weekDates = computed(() => {
 
 const currentWeekLabel = computed(() => {
     if (weekDates.value.length === 0) return '';
-    return `${weekDates.value[0].date} - ${weekDates.value[6].date} 2026`;
+    const first = weekDates.value[0];
+    const last = weekDates.value[6] || weekDates.value[weekDates.value.length - 1];
+    return `${first.date} - ${last.date}`;
 });
 
-const prevWeek = () => {
-    weekOffset.value -= 1;
+const navigateWeek = (deltaDays) => {
+    if (props.currentStart) {
+        const cur = new Date(props.currentStart);
+        cur.setDate(cur.getDate() + deltaDays);
+        const yyyy = cur.getFullYear();
+        const mm = String(cur.getMonth() + 1).padStart(2, '0');
+        const dd = String(cur.getDate()).padStart(2, '0');
+        const newStartDate = `${yyyy}-${mm}-${dd}`;
+        router.get('/admin/schedule', { start_date: newStartDate }, { preserveState: true });
+    } else {
+        weekOffset.value += (deltaDays > 0 ? 1 : -1);
+    }
 };
 
-const nextWeek = () => {
-    weekOffset.value += 1;
-};
+const prevWeek = () => navigateWeek(-7);
+const nextWeek = () => navigateWeek(7);
 
 const shifts = ['Shift 1', 'Shift 2', 'Shift 3', 'Libur'];
 
@@ -69,24 +98,58 @@ const triggerToast = (msg) => {
     }, 3500);
 };
 
+// Local cache for optimistic updates
+const localMatrix = ref({});
+
+watch(() => props.matrix, (newMatrix) => {
+    if (newMatrix && newMatrix.length > 0) {
+        const map = {};
+        newMatrix.forEach(emp => {
+            map[emp.id] = { ...emp.schedules };
+        });
+        localMatrix.value = map;
+    }
+}, { immediate: true });
+
 // Merged employee schedule list
 const employeeSchedules = computed(() => {
+    if (props.matrix && props.matrix.length > 0) {
+        return props.matrix.map(emp => ({
+            ...emp,
+            displayId: emp.nik || emp.id,
+        }));
+    }
+
     return employees.value.map(emp => {
-        // Ensure schedule array exists for each employee
         if (!schedules.value[emp.id]) {
             schedules.value[emp.id] = ['Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Shift 1', 'Libur', 'Shift 1'];
         }
         return {
             ...emp,
+            displayId: emp.id,
             schedule: schedules.value[emp.id],
         };
     });
 });
 
+const getEmployeeShift = (emp, day, index) => {
+    if (localMatrix.value[emp.id] && localMatrix.value[emp.id][day.fullDate]) {
+        return localMatrix.value[emp.id][day.fullDate];
+    }
+    if (emp.schedules && typeof emp.schedules === 'object' && !Array.isArray(emp.schedules)) {
+        return emp.schedules[day.fullDate] || 'Shift 1';
+    }
+    if (Array.isArray(emp.schedule)) {
+        return emp.schedule[index] || 'Shift 1';
+    }
+    return 'Shift 1';
+};
+
 const filteredEmployees = computed(() => {
     return employeeSchedules.value.filter(emp => {
         const matchName = emp.name.toLowerCase().includes(searchQuery.value.toLowerCase()) ||
-                          emp.id.toLowerCase().includes(searchQuery.value.toLowerCase());
+                          String(emp.displayId || emp.nik || emp.id).toLowerCase().includes(searchQuery.value.toLowerCase()) ||
+                          String(emp.username || '').toLowerCase().includes(searchQuery.value.toLowerCase());
         const matchDiv = selectedDivision.value === 'Semua divisi' || emp.division === selectedDivision.value;
         return matchName && matchDiv;
     });
@@ -105,37 +168,56 @@ watch([searchQuery, selectedDivision], () => {
     currentPage.value = 1;
 });
 
-const onShiftChange = (empId, dayIdx, newShift) => {
-    setEmployeeSchedule(empId, dayIdx, newShift);
+const onShiftChange = (empId, dateStr, newShift, dayIdx) => {
+    if (props.matrix && props.matrix.length > 0) {
+        if (!localMatrix.value[empId]) localMatrix.value[empId] = {};
+        localMatrix.value[empId][dateStr] = newShift;
+
+        router.post('/admin/schedule', {
+            user_id: empId,
+            date: dateStr,
+            shift_name: newShift,
+        }, {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => {
+                triggerToast(`Jadwal shift berhasil diubah menjadi ${newShift}`);
+            },
+            onError: (err) => {
+                triggerToast('Gagal mengubah jadwal: ' + (Object.values(err)[0] || 'Terjadi kesalahan'));
+            }
+        });
+    } else {
+        setEmployeeSchedule(empId, dayIdx, newShift);
+    }
 };
 
 const saveSchedule = () => {
-    saveAllSchedules(schedules.value);
-    triggerToast('Jadwal shift seluruh karyawan berhasil disimpan ke sistem!');
+    if (props.matrix && props.matrix.length > 0) {
+        triggerToast('Semua perubahan shift tersimpan otomatis ke database.');
+    } else {
+        saveAllSchedules(schedules.value);
+        triggerToast('Jadwal shift seluruh karyawan berhasil disimpan ke sistem!');
+    }
 };
 
-const exportScheduleCSV = () => {
-    const headers = ['NIK,Nama,Divisi,' + weekDates.value.map(d => `${d.name} (${d.date})`).join(',')];
-    const rows = filteredEmployees.value.map(emp => {
-        const shifts = emp.schedule.map(s => `"${s}"`).join(',');
-        return `"${emp.id}","${emp.name}","${emp.division}",${shifts}`;
-    });
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers, ...rows].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `jadwal_shift_${weekDates.value[0].date.replace(' ', '_')}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    triggerToast('Jadwal shift berhasil diekspor ke file CSV!');
+const exportScheduleExcel = () => {
+    try {
+        const start = props.currentStart || (weekDates.value[0] ? weekDates.value[0].date : '');
+        window.location.href = route('admin.schedule.export', {
+            start_date: start,
+        });
+        triggerToast('Mengunduh jadwal shift Excel (.xlsx) dari database...');
+    } catch (e) {
+        triggerToast('Gagal mengunduh jadwal shift.');
+    }
 };
 </script>
 
 <template>
     <Head title="Jadwal Shift" />
 
-    <div class="p-8 max-w-[1600px] mx-auto w-full space-y-6">
+    <div class="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto w-full space-y-6">
             
             <!-- Toast Notification -->
             <div v-if="showToast" class="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-3 transition-all animate-bounce-subtle">
@@ -148,15 +230,15 @@ const exportScheduleCSV = () => {
             <!-- Header Section -->
             <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                 <div>
-                    <h1 class="text-3xl font-extrabold text-slate-900 tracking-tight">Jadwal shift</h1>
-                    <p class="text-slate-500 mt-1">Roster mingguan untuk menjaga kelancaran operasional pabrik 24 jam non-stop.</p>
+                    <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Jadwal shift</h1>
+                    <p class="text-xs sm:text-sm text-slate-500 mt-1">Roster mingguan untuk menjaga kelancaran operasional pabrik 24 jam non-stop.</p>
                 </div>
-                <div class="flex items-center gap-3">
-                    <button @click="exportScheduleCSV" class="bg-white border border-slate-200 text-slate-700 px-4 py-2.5 rounded-lg text-sm font-semibold flex items-center gap-2 hover:bg-slate-50 transition-colors shadow-sm">
+                <div class="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
+                    <button @click="exportScheduleExcel" class="flex-1 sm:flex-initial justify-center bg-white border border-slate-200 text-slate-700 px-4 py-2.5 rounded-lg text-sm font-semibold flex items-center gap-2 hover:bg-slate-50 transition-colors shadow-sm">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
-                        Ekspor jadwal
+                        Ekspor Excel
                     </button>
-                    <button @click="saveSchedule" class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg text-sm font-semibold flex items-center gap-2 transition-colors shadow-sm active:scale-95">
+                    <button @click="saveSchedule" class="flex-1 sm:flex-initial justify-center bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg text-sm font-semibold flex items-center gap-2 transition-colors shadow-sm active:scale-95">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"></path></svg>
                         Simpan jadwal
                     </button>
@@ -165,12 +247,12 @@ const exportScheduleCSV = () => {
 
             <!-- Controls Row -->
             <div class="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
-                <div class="flex items-center gap-3">
+                <div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
                     <div class="flex items-center bg-white border border-slate-200 rounded-lg shadow-sm">
                         <button @click="prevWeek" class="px-3 py-2 text-slate-500 hover:text-slate-800 hover:bg-slate-50 rounded-l-lg transition-colors" title="Minggu Sebelumnya">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7"></path></svg>
                         </button>
-                        <div class="px-4 py-2 border-x border-slate-200 text-sm font-bold text-slate-700">
+                        <div class="px-3 sm:px-4 py-2 border-x border-slate-200 text-xs sm:text-sm font-bold text-slate-700">
                             {{ currentWeekLabel }}
                         </div>
                         <button @click="nextWeek" class="px-3 py-2 text-slate-500 hover:text-slate-800 hover:bg-slate-50 rounded-r-lg transition-colors" title="Minggu Berikutnya">
@@ -192,22 +274,22 @@ const exportScheduleCSV = () => {
 
             <!-- Table Card -->
             <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
-                <div class="p-6 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white">
+                <div class="p-4 sm:p-6 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white">
                     <div>
-                        <h3 class="text-lg font-bold text-slate-900">Penugasan karyawan</h3>
+                        <h3 class="text-base sm:text-lg font-bold text-slate-900">Penugasan karyawan</h3>
                         <p class="text-xs text-slate-500 mt-1">{{ filteredEmployees.length }} karyawan aktif • Waktu Indonesia Tengah (WITA)</p>
                     </div>
-                    <div class="flex items-center gap-3">
-                        <div class="relative">
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 w-full md:w-auto">
+                        <div class="relative w-full sm:w-60">
                             <input v-model="searchQuery" type="text" placeholder="Cari nama karyawan..." 
-                                class="w-60 pl-9 pr-3.5 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 transition-all">
+                                class="w-full pl-9 pr-3.5 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 transition-all">
                             <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
                             </svg>
                         </div>
-                        <div class="relative inline-block">
+                        <div class="relative inline-block w-full sm:w-auto">
                             <select v-model="selectedDivision" 
-                                class="appearance-none bg-none pl-3.5 pr-10 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 cursor-pointer transition-all">
+                                class="w-full appearance-none bg-none pl-3.5 pr-10 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 cursor-pointer transition-all">
                                 <option v-for="div in divisions" :key="div" :value="div">{{ div }}</option>
                             </select>
                             <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-400">
@@ -223,7 +305,7 @@ const exportScheduleCSV = () => {
                     <table class="w-full text-left text-sm whitespace-nowrap min-w-[980px]">
                         <thead class="bg-slate-50 border-b border-slate-100 text-[11px] text-slate-500">
                             <tr>
-                                <th class="px-6 py-4 font-semibold w-56 min-w-[200px]">Karyawan</th>
+                                <th class="px-6 py-4 font-semibold w-64 min-w-[220px]">Karyawan (ID / Username)</th>
                                 <th v-for="day in weekDates" :key="day.date" class="px-2 py-4 font-semibold text-center w-28 min-w-[105px]">
                                     <div class="flex flex-col items-center">
                                         <span>{{ day.name }}</span>
@@ -241,15 +323,15 @@ const exportScheduleCSV = () => {
                                         </div>
                                         <div>
                                             <p class="font-bold text-slate-900 text-sm">{{ emp.name }}</p>
-                                            <p class="text-[11px] text-slate-400 mt-0.5">{{ emp.division }} • {{ emp.id }}</p>
+                                            <p class="text-[11px] text-slate-400 mt-0.5">{{ emp.division }}</p>
                                         </div>
                                     </div>
                                 </td>
-                                <td v-for="(day, index) in weekDates" :key="index" class="px-2 py-4">
-                                    <select :value="emp.schedule[index]" 
-                                        @change="onShiftChange(emp.id, index, $event.target.value)"
+                                <td v-for="(day, index) in weekDates" :key="day.fullDate || index" class="px-2 py-4">
+                                    <select :value="getEmployeeShift(emp, day, index)" 
+                                        @change="onShiftChange(emp.id, day.fullDate, $event.target.value, index)"
                                         class="w-full min-w-[95px] border rounded-lg pl-2.5 pr-7 py-1.5 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-blue-500/20 cursor-pointer transition-colors shadow-2xs"
-                                        :class="getShiftClass(emp.schedule[index])">
+                                        :class="getShiftClass(getEmployeeShift(emp, day, index))">
                                         <option v-for="s in shifts" :key="s" :value="s">{{ s }}</option>
                                     </select>
                                 </td>

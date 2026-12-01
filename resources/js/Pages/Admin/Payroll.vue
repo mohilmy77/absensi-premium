@@ -1,6 +1,131 @@
 <script setup>
-import { Head } from '@inertiajs/vue3';
+import { Head, router } from '@inertiajs/vue3';
 import { ref, computed, watch } from 'vue';
+
+const props = defineProps({
+    month: { type: Number, default: () => new Date().getMonth() + 1 },
+    year: { type: Number, default: () => new Date().getFullYear() },
+    records: { type: Array, default: () => [] },
+    summary: { type: Object, default: () => null },
+});
+
+// Month & Period states and computations
+const monthNames = [
+    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+];
+
+const activeMonth = computed(() => Number(props.month) || (new Date().getMonth() + 1));
+const activeYear = computed(() => Number(props.year) || new Date().getFullYear());
+
+const activeMonthName = computed(() => {
+    return monthNames[activeMonth.value - 1] || '';
+});
+
+const periodLabel = computed(() => {
+    return `${activeMonthName.value} ${activeYear.value}`;
+});
+
+const lastDayOfActiveMonth = computed(() => {
+    return new Date(activeYear.value, activeMonth.value, 0).getDate();
+});
+
+const periodDateRange = computed(() => {
+    return `1 - ${lastDayOfActiveMonth.value} ${activeMonthName.value} ${activeYear.value}`;
+});
+
+const isCurrentPeriod = computed(() => {
+    const now = new Date();
+    return activeMonth.value === (now.getMonth() + 1) && activeYear.value === now.getFullYear();
+});
+
+const periodStatusText = computed(() => {
+    return isCurrentPeriod.value ? 'Estimasi berjalan' : 'Periode lampau (Rekap selesai)';
+});
+
+// Period options for dropdown selector
+const periodOptions = computed(() => {
+    const list = [];
+    const now = new Date();
+    const currM = now.getMonth() + 1;
+    const currY = now.getFullYear();
+
+    for (let i = 0; i < 12; i++) {
+        let m = currM - i;
+        let y = currY;
+        while (m <= 0) {
+            m += 12;
+            y -= 1;
+        }
+        let tag = '';
+        if (i === 0) tag = ' (Bulan Ini)';
+        else if (i === 1) tag = ' (Bulan Sebelumnya)';
+
+        list.push({
+            month: m,
+            year: y,
+            key: `${y}-${m}`,
+            label: `${monthNames[m - 1]} ${y}${tag}`,
+        });
+    }
+
+    const exists = list.some(item => item.month === activeMonth.value && item.year === activeYear.value);
+    if (!exists) {
+        list.push({
+            month: activeMonth.value,
+            year: activeYear.value,
+            key: `${activeYear.value}-${activeMonth.value}`,
+            label: `${activeMonthName.value} ${activeYear.value}`,
+        });
+    }
+
+    return list;
+});
+
+const selectedPeriodKey = ref(`${activeYear.value}-${activeMonth.value}`);
+
+watch(() => [props.month, props.year], () => {
+    selectedPeriodKey.value = `${activeYear.value}-${activeMonth.value}`;
+});
+
+const onPeriodChange = () => {
+    const [y, m] = selectedPeriodKey.value.split('-').map(Number);
+    router.get(route('admin.payroll'), {
+        month: m,
+        year: y,
+    }, {
+        preserveState: true,
+        preserveScroll: true,
+    });
+};
+
+const goToPreviousMonth = () => {
+    const now = new Date();
+    let prevM = now.getMonth();
+    let prevY = now.getFullYear();
+    if (prevM === 0) {
+        prevM = 12;
+        prevY -= 1;
+    }
+    router.get(route('admin.payroll'), {
+        month: prevM,
+        year: prevY,
+    }, {
+        preserveState: true,
+        preserveScroll: true,
+    });
+};
+
+const goToCurrentMonth = () => {
+    const now = new Date();
+    router.get(route('admin.payroll'), {
+        month: now.getMonth() + 1,
+        year: now.getFullYear(),
+    }, {
+        preserveState: true,
+        preserveScroll: true,
+    });
+};
 
 // Filter & Search states
 const searchQuery = ref('');
@@ -37,7 +162,7 @@ const triggerToast = (msg) => {
 
 // Form for adding new adjustment (bonus or deduction)
 const adjustmentForm = ref({
-    type: 'bonus',
+    type: 'tunjangan',
     title: '',
     amount: 50000,
 });
@@ -49,7 +174,7 @@ const openAdjustmentModal = (emp) => {
     }
     selectedEmployee.value = emp;
     adjustmentForm.value = {
-        type: 'bonus',
+        type: 'tunjangan',
         title: '',
         amount: 50000,
     };
@@ -62,26 +187,133 @@ const submitAdjustment = () => {
         alert('Keterangan penyesuaian wajib diisi!');
         return;
     }
+
+    const emp = selectedEmployee.value;
+    const targetUserId = emp.rawId || emp.userId || emp.id;
+    const typeLabels = {
+        bonus: 'Bonus',
+        tunjangan: 'Tunjangan',
+        kasbon: 'Kasbon',
+        potongan: 'Pinjaman / Potongan',
+    };
+    const typeLabel = typeLabels[adjustmentForm.value.type] || 'Penyesuaian';
+
+    if (props.records && props.records.length > 0) {
+        router.post(route('admin.payroll.adjustment'), {
+            user_id: targetUserId,
+            month: activeMonth.value,
+            year: activeYear.value,
+            type: adjustmentForm.value.type,
+            title: adjustmentForm.value.title,
+            amount: adjustmentForm.value.amount,
+        }, {
+            preserveScroll: true,
+            onSuccess: () => {
+                triggerToast(`${typeLabel} berhasil ditambahkan untuk ${emp.name}!`);
+                adjustmentForm.value.title = '';
+            },
+            onError: (err) => alert(Object.values(err)[0] || 'Gagal menambahkan penyesuaian.'),
+        });
+        return;
+    }
+
     addPayrollAdjustment(selectedEmployee.value.id, {
         type: adjustmentForm.value.type,
         title: adjustmentForm.value.title,
         amount: adjustmentForm.value.amount,
     });
-    triggerToast(`${adjustmentForm.value.type === 'bonus' ? 'Bonus' : 'Potongan'} berhasil ditambahkan untuk ${selectedEmployee.value.name}!`);
+    triggerToast(`${typeLabel} berhasil ditambahkan untuk ${selectedEmployee.value.name}!`);
     adjustmentForm.value.title = '';
 };
 
 const removeAdjustment = (empId, adjId) => {
+    const emp = selectedEmployee.value;
+    if (emp && emp.payrollId) {
+        router.delete(route('admin.payroll.adjustment.destroy', { recordId: emp.payrollId, adjId }), {
+            preserveScroll: true,
+            onSuccess: () => {
+                triggerToast('Penyesuaian gaji berhasil dihapus.');
+            },
+            onError: (err) => alert(Object.values(err)[0] || 'Gagal menghapus penyesuaian.'),
+        });
+        return;
+    }
+
     deletePayrollAdjustment(empId, adjId);
     triggerToast('Penyesuaian gaji berhasil dihapus.');
 };
 
-// Dynamic Payroll calculation based on active employees and adjustments
+// Dynamic Payroll calculation based on backend records or active employees and adjustments
 const employees = computed(() => {
+    if (props.records && props.records.length > 0) {
+        return props.records.map(rec => {
+            const isActive = rec.isActive !== false;
+            const adjustmentsList = rec.adjustments || [];
+
+            const customBonus = adjustmentsList.filter(a => a.type === 'bonus').reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
+            const customTunjangan = adjustmentsList.filter(a => a.type === 'tunjangan').reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
+            const customKasbon = adjustmentsList.filter(a => a.type === 'kasbon').reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
+            const customPotongan = adjustmentsList.filter(a => a.type === 'potongan').reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
+
+            const attendanceDenda = Math.max(0, (rec.penaltiesTotal ?? 0) - customPotongan);
+            const tierBonus = Math.max(0, (rec.rewardBonus ?? 0) - customBonus);
+
+            const reward = tierBonus + customBonus;
+            const tunjangan = customTunjangan;
+            const kasbon = customKasbon;
+            const deduction = attendanceDenda + customPotongan;
+            const grossSalary = rec.basePay ?? 0;
+            const total = isActive ? Math.max(0, grossSalary + reward + tunjangan - kasbon - deduction) : 0;
+
+            const deductionsDetail = [
+                ...(attendanceDenda > 0 ? [{ reason: 'Denda Keterlambatan Absensi', amount: attendanceDenda }] : []),
+                ...adjustmentsList.filter(a => a.type === 'potongan').map(a => ({ reason: a.title, amount: Number(a.amount) || 0 }))
+            ];
+            const kasbonDetail = adjustmentsList.filter(a => a.type === 'kasbon').map(a => ({ reason: a.title, amount: Number(a.amount) || 0 }));
+            const tunjanganDetail = adjustmentsList.filter(a => a.type === 'tunjangan').map(a => ({ reason: a.title, amount: Number(a.amount) || 0 }));
+
+            return {
+                id: rec.nik || String(rec.id),
+                rawId: rec.id,
+                payrollId: rec.payrollId,
+                nik: rec.nik || String(rec.id),
+                name: rec.name,
+                username: rec.username,
+                division: rec.division,
+                initials: rec.name.split(' ').map(n => n[0]).join(''),
+                avatarBg: 'bg-blue-100 text-blue-700',
+                isActive,
+                daysPaid: rec.daysPresent ?? 0,
+                daysAbsent: rec.daysAbsent ?? 0,
+                dailyWage: rec.dailyWage ?? 50000,
+                monthlyBaseSalary: rec.monthlyBaseSalary ?? ((rec.dailyWage ?? 50000) * lastDayOfActiveMonth.value),
+                currentPoints: rec.totalPoints ?? 0,
+                grossSalary,
+                reward,
+                tunjangan,
+                kasbon,
+                deduction,
+                pinjamanPotongan: rec.pinjamanPotongan ?? deduction,
+                absentPotongan: rec.absentPotongan ?? ((rec.daysAbsent ?? 0) * (rec.dailyWage ?? 50000)),
+                jumlahGaji: rec.jumlahGaji,
+                jumlahPotongan: rec.jumlahPotongan,
+                totalGajiDiterima: rec.totalGajiDiterima,
+                total,
+                status: rec.status ?? 'Draft',
+                deductionsDetail,
+                kasbonDetail,
+                tunjanganDetail,
+                adjustments: adjustmentsList,
+            };
+        });
+    }
+
     return rawEmployees.value.map(emp => {
         const isActive = emp.isActive !== false;
         const daysPaid = isActive ? 9 : 0; // Current pay cycle worked days
+        const daysAbsent = 0;
         const dailyWage = Number(emp.wage) || 50000;
+        const monthlyBaseSalary = dailyWage * lastDayOfActiveMonth.value;
         const grossSalary = isActive ? (daysPaid * dailyWage) : 0;
         const currentPoints = isActive ? (emp.points || 250) : 0;
 
@@ -96,15 +328,21 @@ const employees = computed(() => {
         // Custom adjustments from store
         const empAdjustments = isActive ? (payrollAdjustments.value[emp.id] || []) : [];
         const customBonus = empAdjustments.filter(a => a.type === 'bonus').reduce((acc, a) => acc + (Number(a.amount) || 0), 0);
-        const customDeduction = empAdjustments.filter(a => a.type === 'potongan').reduce((acc, a) => acc + (Number(a.amount) || 0), 0);
+        const customTunjangan = empAdjustments.filter(a => a.type === 'tunjangan').reduce((acc, a) => acc + (Number(a.amount) || 0), 0);
+        const customKasbon = empAdjustments.filter(a => a.type === 'kasbon').reduce((acc, a) => acc + (Number(a.amount) || 0), 0);
+        const customPotongan = empAdjustments.filter(a => a.type === 'potongan').reduce((acc, a) => acc + (Number(a.amount) || 0), 0);
 
         const reward = isActive ? (baseReward + customBonus) : 0;
-        const deduction = isActive ? customDeduction : 0;
-        const total = isActive ? Math.max(0, grossSalary + reward - deduction) : 0;
+        const tunjangan = isActive ? customTunjangan : 0;
+        const kasbon = isActive ? customKasbon : 0;
+        const deduction = isActive ? customPotongan : 0;
+        const total = isActive ? Math.max(0, grossSalary + reward + tunjangan - kasbon - deduction) : 0;
 
         const deductionsDetail = [
-            ...empAdjustments.filter(a => a.type === 'potongan').map(a => ({ reason: a.title, amount: a.amount })),
+            ...empAdjustments.filter(a => a.type === 'potongan').map(a => ({ reason: a.title, amount: Number(a.amount) || 0 })),
         ];
+        const kasbonDetail = empAdjustments.filter(a => a.type === 'kasbon').map(a => ({ reason: a.title, amount: Number(a.amount) || 0 }));
+        const tunjanganDetail = empAdjustments.filter(a => a.type === 'tunjangan').map(a => ({ reason: a.title, amount: Number(a.amount) || 0 }));
 
         return {
             id: emp.id,
@@ -114,28 +352,59 @@ const employees = computed(() => {
             avatarBg: emp.avatarBg || 'bg-blue-100 text-blue-700',
             isActive,
             daysPaid,
+            daysAbsent,
             dailyWage,
+            monthlyBaseSalary,
             currentPoints,
             grossSalary,
             reward,
+            tunjangan,
+            kasbon,
             deduction,
             total,
             deductionsDetail,
+            kasbonDetail,
+            tunjanganDetail,
             adjustments: empAdjustments,
         };
     });
 });
 
+watch(() => props.records, () => {
+    if (selectedEmployee.value) {
+        const found = employees.value.find(e => e.rawId === selectedEmployee.value.rawId || e.id === selectedEmployee.value.id);
+        if (found) {
+            selectedEmployee.value = found;
+        }
+    }
+}, { deep: true });
+
 // Summary Calculations (Hanya menghitung karyawan aktif)
 const totalGross = computed(() => {
+    if (props.summary && props.summary.totalNet !== undefined) {
+        return props.summary.totalNet;
+    }
     return employees.value.filter(e => e.isActive).reduce((acc, curr) => acc + curr.total, 0);
 });
 
+const totalBasePay = computed(() => {
+    if (props.summary && props.summary.totalBasePay !== undefined) {
+        return props.summary.totalBasePay;
+    }
+    return employees.value.filter(e => e.isActive).reduce((acc, curr) => acc + curr.grossSalary, 0);
+});
+
 const totalReward = computed(() => {
+    if (props.summary && props.summary.totalBonus !== undefined) {
+        return props.summary.totalBonus;
+    }
     return employees.value.filter(e => e.isActive).reduce((acc, curr) => acc + curr.reward, 0);
 });
 
 const totalDeductions = computed(() => {
+    if (props.summary && props.summary.totalDenda !== undefined) {
+        return props.summary.totalDenda;
+    }
     return employees.value.filter(e => e.isActive).reduce((acc, curr) => acc + curr.deduction, 0);
 });
 
@@ -146,7 +415,8 @@ const activeReceiversCount = computed(() => {
 const filteredEmployees = computed(() => {
     return employees.value.filter(emp => {
         const matchName = emp.name.toLowerCase().includes(searchQuery.value.toLowerCase()) || 
-                          emp.id.toLowerCase().includes(searchQuery.value.toLowerCase());
+                          emp.id.toLowerCase().includes(searchQuery.value.toLowerCase()) ||
+                          (emp.username && emp.username.toLowerCase().includes(searchQuery.value.toLowerCase()));
         const matchDiv = selectedDivision.value === 'Semua divisi' || emp.division === selectedDivision.value;
         return matchName && matchDiv;
     });
@@ -169,6 +439,89 @@ const formatCurrency = (val) => {
     return 'Rp ' + Number(val).toLocaleString('id-ID');
 };
 
+const formatNumber = (val) => {
+    return Number(val || 0).toLocaleString('id-ID');
+};
+
+const slipGajiPokok = computed(() => {
+    if (!selectedEmployee.value) return 0;
+    return Number(selectedEmployee.value.monthlyBaseSalary) || 0;
+});
+
+const slipTunjangan = computed(() => {
+    if (!selectedEmployee.value) return 0;
+    return Number(selectedEmployee.value.tunjangan) || 0;
+});
+
+const slipReward = computed(() => {
+    if (!selectedEmployee.value) return 0;
+    return Number(selectedEmployee.value.reward) || 0;
+});
+
+const slipPoints = computed(() => {
+    if (!selectedEmployee.value) return 0;
+    return Number(selectedEmployee.value.currentPoints) || 0;
+});
+
+const slipJumlahGaji = computed(() => {
+    if (selectedEmployee.value && selectedEmployee.value.jumlahGaji !== undefined) {
+        return Number(selectedEmployee.value.jumlahGaji) || 0;
+    }
+    return slipGajiPokok.value + slipTunjangan.value + slipReward.value;
+});
+
+const slipAbsenDays = computed(() => {
+    if (!selectedEmployee.value) return 0;
+    return Number(selectedEmployee.value.daysAbsent) || 0;
+});
+
+const slipAbsenPotongan = computed(() => {
+    if (!selectedEmployee.value) return 0;
+    if (selectedEmployee.value.absentPotongan !== undefined) {
+        return Number(selectedEmployee.value.absentPotongan) || 0;
+    }
+    const dailyWage = Number(selectedEmployee.value.dailyWage) || 50000;
+    return slipAbsenDays.value * dailyWage;
+});
+
+const slipKasbon = computed(() => {
+    if (!selectedEmployee.value) return 0;
+    return Number(selectedEmployee.value.kasbon) || 0;
+});
+
+const slipPinjaman = computed(() => {
+    if (!selectedEmployee.value) return 0;
+    if (selectedEmployee.value.pinjamanPotongan !== undefined) {
+        return Number(selectedEmployee.value.pinjamanPotongan) || 0;
+    }
+    return Number(selectedEmployee.value.deduction) || 0;
+});
+
+const slipJumlahPotongan = computed(() => {
+    if (selectedEmployee.value && selectedEmployee.value.jumlahPotongan !== undefined) {
+        return Number(selectedEmployee.value.jumlahPotongan) || 0;
+    }
+    return slipAbsenPotongan.value + slipKasbon.value + slipPinjaman.value;
+});
+
+const slipTotalGajiDiterima = computed(() => {
+    if (selectedEmployee.value && selectedEmployee.value.totalGajiDiterima !== undefined) {
+        return Number(selectedEmployee.value.totalGajiDiterima) || 0;
+    }
+    return Math.max(0, slipJumlahGaji.value - slipJumlahPotongan.value);
+});
+
+const slipSignatureDate = computed(() => {
+    let m = activeMonth.value + 1;
+    let y = activeYear.value;
+    if (m > 12) {
+        m = 1;
+        y += 1;
+    }
+    const mName = monthNames[m - 1] || 'Oktober';
+    return `05 ${mName} ${y}`;
+});
+
 const openSlip = (emp) => {
     selectedEmployee.value = emp;
     showSlipModal.value = true;
@@ -179,26 +532,70 @@ const printSlip = () => {
 };
 
 const exportCSV = () => {
-    const headers = ['NIK,Nama Karyawan,Divisi,Hari Dibayar,Gaji Berjalan,Reward,Potongan,Total Diterima'];
-    const rows = filteredEmployees.value.map(e => 
-        `"${e.id}","${e.name}","${e.division}",${e.daysPaid},${e.grossSalary},${e.reward},${e.deduction},${e.total}`
-    );
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers, ...rows].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `rekap_payroll_oktober_2026.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    triggerToast('Rekap payroll berhasil diekspor ke rekap_payroll_oktober_2026.csv');
+    try {
+        window.location.href = route('admin.payroll.export', {
+            month: activeMonth.value,
+            year: activeYear.value,
+        });
+        triggerToast(`Mengunduh rekap payroll ${activeMonthName.value} ${activeYear.value} Excel (.xlsx) dari database...`);
+    } catch (e) {
+        const titleRows = [
+            'DAFTAR GAJI KARYAWAN',
+            'PREMIUM KRISTAL',
+            `BULAN ${activeMonthName.value.toUpperCase()} ${activeYear.value}`,
+            '',
+        ];
+        const headers = 'NO,NAMA KARYAWAN,DIVISI,GAJI POKOK,HARI KERJA,ABSEN,POTONGAN,SISA GAJI';
+        let totalGajiPokok = 0;
+        let totalPotongan = 0;
+        let totalSisaGaji = 0;
+
+        const rows = employees.value.map((e, idx) => {
+            totalGajiPokok += (e.monthlyBaseSalary || 0);
+            totalPotongan += (e.deduction || 0);
+            totalSisaGaji += (e.total || 0);
+
+            const gajiPokok = formatCurrency(e.monthlyBaseSalary);
+            const hariKerja = `${e.daysPaid} Hari`;
+            const absen = `${e.daysAbsent} Hari`;
+            const potongan = e.deduction > 0 ? `- ${formatCurrency(e.deduction)}` : 'Rp 0';
+            const sisaGaji = formatCurrency(e.total);
+
+            return `"${idx + 1}","${e.name}","${e.division}","${gajiPokok}","${hariKerja}","${absen}","${potongan}","${sisaGaji}"`;
+        });
+
+        const totalRow = `"TOTAL GAJI","","","${formatCurrency(totalGajiPokok)}","","","${totalPotongan > 0 ? '- ' + formatCurrency(totalPotongan) : 'Rp 0'}","${formatCurrency(totalSisaGaji)}"`;
+
+        const now = new Date();
+        const signDate = `${now.getDate()} ${monthNames[now.getMonth()]} ${now.getFullYear()}`;
+        const signatureRows = [
+            '',
+            `"","","","","","","Gorontalo, ${signDate}"`,
+            `"","Menyetujui,","","","","","Diajukan Oleh,"`,
+            '',
+            '',
+            '',
+            `"","MOH ZUHRI BADIARAD","","","","","MOHAMAD RAFLI S BADIARAD"`,
+        ];
+
+        const csvLines = [...titleRows, headers, ...rows, totalRow, ...signatureRows];
+        const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + csvLines.join('\n');
+        const encodedUri = encodeURI(csvContent);
+        const link = document.createElement('a');
+        link.setAttribute('href', encodedUri);
+        link.setAttribute('download', `rekap_payroll_${activeMonth.value}_${activeYear.value}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        triggerToast(`Rekap payroll berhasil diekspor ke rekap_payroll_${activeMonth.value}_${activeYear.value}.csv`);
+    }
 };
 </script>
 
 <template>
     <Head title="Payroll & Reward" />
 
-    <div class="p-8 max-w-[1600px] mx-auto w-full space-y-6">
+    <div class="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto w-full space-y-6">
 
             <!-- Toast Notification -->
             <div v-if="showToast" class="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-3 transition-all">
@@ -209,23 +606,24 @@ const exportCSV = () => {
             </div>
             
             <!-- Page Header -->
-            <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                 <div>
-                    <h1 class="text-3xl font-extrabold text-slate-900 tracking-tight">Daftar Gaji & Reward</h1>
-                    <p class="text-slate-500 mt-1">Estimasi gaji berjalan berdasarkan kehadiran dan perolehan poin.</p>
+                    <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Daftar Gaji & Reward</h1>
+                    <p class="text-xs sm:text-sm text-slate-500 mt-1">Estimasi gaji dan rekapitulasi berdasarkan kehadiran, perolehan poin, serta penyesuaian.</p>
                 </div>
-                <div class="flex items-center gap-3">
-                    <button @click="showPrintRecapModal = true" class="bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 transition-colors shadow-sm">
+                <div class="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
+
+                    <button @click="showPrintRecapModal = true" class="flex-1 sm:flex-initial justify-center bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-colors shadow-sm">
                         <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path>
                         </svg>
                         Cetak rekap
                     </button>
-                    <button @click="exportCSV" class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg text-sm font-semibold flex items-center gap-2 transition-colors shadow-sm">
+                    <button @click="exportCSV" class="flex-1 sm:flex-initial justify-center bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-colors shadow-sm">
                         <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
                         </svg>
-                        Ekspor CSV
+                        Ekspor Excel
                     </button>
                 </div>
             </div>
@@ -245,7 +643,7 @@ const exportCSV = () => {
                     </div>
                     <div>
                         <span class="text-3xl font-extrabold text-slate-900 block mb-1">{{ formatCurrency(totalGross) }}</span>
-                        <span class="text-[11px] font-medium text-slate-500">Estimasi gaji aktif berjalan</span>
+                        <span class="text-[11px] font-medium text-slate-500">{{ isCurrentPeriod ? 'Estimasi gaji aktif berjalan' : 'Total gaji bersih karyawan aktif' }}</span>
                     </div>
                 </div>
 
@@ -295,16 +693,21 @@ const exportCSV = () => {
                         <span class="text-3xl font-extrabold text-slate-900 block mb-1">
                             {{ activeReceiversCount }} <span class="text-sm font-normal text-slate-500 ml-1">karyawan aktif</span>
                         </span>
-                        <span class="text-[11px] font-medium text-slate-500">{{ employees.length }} total • Periode Oktober 2026</span>
+                        <span class="text-[11px] font-medium text-slate-500">{{ employees.length }} total • Periode {{ periodLabel }}</span>
                     </div>
                 </div>
             </div>
 
             <!-- Info Bar / Period Banner -->
             <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 px-1">
-                <div class="inline-flex items-center gap-2 bg-blue-50/70 border border-blue-100 text-blue-700 px-3 py-1.5 rounded-lg text-xs font-semibold">
-                    <svg class="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
-                    Periode 1-31 Oktober 2026 • Estimasi berjalan
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="inline-flex items-center gap-2 bg-blue-50/70 border border-blue-100 text-blue-700 px-3 py-1.5 rounded-lg text-xs font-semibold">
+                        <svg class="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                        Periode {{ periodDateRange }} • {{ periodStatusText }}
+                    </div>
+                    <button v-if="!isCurrentPeriod" @click="goToCurrentMonth" class="text-[11px] font-semibold text-blue-600 hover:text-blue-800 underline transition-colors">
+                        Kembali ke Bulan Ini
+                    </button>
                 </div>
                 <div class="text-xs text-slate-500 font-medium">
                     Karyawan nonaktif ditangguhkan dari penerimaan upah & reward.
@@ -315,25 +718,43 @@ const exportCSV = () => {
             <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
                 
                 <!-- Table Header Controls -->
-                <div class="p-6 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div class="p-4 sm:p-6 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div>
                         <h3 class="text-base font-bold text-slate-900">Rekap gaji karyawan</h3>
-                        <p class="text-xs text-slate-500 mt-0.5">Gaji belum final • Periode masih berjalan</p>
+                        <p class="text-xs text-slate-500 mt-0.5">{{ isCurrentPeriod ? 'Gaji belum final • Periode masih berjalan' : `Rekapitulasi data gaji periode ${activeMonthName} ${activeYear}` }}</p>
                     </div>
 
-                    <div class="flex flex-wrap items-center gap-3">
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 w-full md:w-auto">
+                        <!-- Filter Periode / Bulan -->
+                        <div class="relative inline-block w-full sm:w-auto">
+                            <select v-model="selectedPeriodKey" @change="onPeriodChange" 
+                                class="w-full sm:w-auto appearance-none pl-9 pr-10 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 cursor-pointer transition-all">
+                                <option v-for="p in periodOptions" :key="p.key" :value="p.key">
+                                    {{ p.label }}
+                                </option>
+                            </select>
+                            <div class="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-blue-600">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                            </div>
+                            <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-400">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                                </svg>
+                            </div>
+                        </div>
+
                         <!-- Search Box -->
-                        <div class="relative">
+                        <div class="relative flex-1 sm:flex-initial">
                             <input v-model="searchQuery" type="text" placeholder="Cari nama karyawan..." 
-                                class="w-56 pl-9 pr-3.5 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-slate-50/70 hover:bg-white focus:bg-white text-slate-800 transition-all">
+                                class="w-full sm:w-56 pl-9 pr-3.5 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-slate-50/70 hover:bg-white focus:bg-white text-slate-800 transition-all">
                             <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
                             </svg>
                         </div>
 
                         <!-- Division Filter -->
-                        <div class="relative inline-block">
-                            <select v-model="selectedDivision" class="appearance-none pl-3.5 pr-10 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 cursor-pointer transition-all">
+                        <div class="relative inline-block w-full sm:w-auto">
+                            <select v-model="selectedDivision" class="w-full sm:w-auto appearance-none pl-3.5 pr-10 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 cursor-pointer transition-all">
                                 <option v-for="div in divisions" :key="div" :value="div">{{ div }}</option>
                             </select>
                             <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-400">
@@ -350,12 +771,14 @@ const exportCSV = () => {
                     <table class="w-full text-left text-xs">
                         <thead class="bg-slate-50/70 text-slate-500 border-b border-slate-100 font-semibold">
                             <tr>
-                                <th class="px-6 py-4">Karyawan</th>
+                                <th class="px-6 py-4">Karyawan (ID / Username)</th>
                                 <th class="px-6 py-4">Hari dibayar</th>
                                 <th class="px-6 py-4">Gaji berjalan</th>
                                 <th class="px-6 py-4">Reward</th>
-                                <th class="px-6 py-4">Potongan</th>
+                                <th class="px-6 py-4">Kasbon</th>
+                                <th class="px-6 py-4">Pinjaman/Potongan</th>
                                 <th class="px-6 py-4">Total diterima</th>
+                                <th class="px-6 py-4">Total poin</th>
                                 <th class="px-6 py-4 text-center">Slip</th>
                             </tr>
                         </thead>
@@ -378,7 +801,7 @@ const exportCSV = () => {
                                                     Nonaktif
                                                 </span>
                                             </p>
-                                            <p class="text-[11px] text-slate-400 mt-0.5">{{ emp.division }} • {{ emp.id }}</p>
+                                            <p class="text-[11px] text-slate-400 mt-0.5">{{ emp.division }}</p>
                                         </div>
                                     </div>
                                 </td>
@@ -398,7 +821,14 @@ const exportCSV = () => {
                                     {{ emp.isActive ? formatCurrency(emp.reward) : 'Rp 0' }}
                                 </td>
 
-                                <!-- Potongan -->
+                                <!-- Kasbon -->
+                                <td class="px-6 py-4 font-semibold" :class="emp.isActive && emp.kasbon > 0 ? 'text-amber-600' : 'text-slate-400'">
+                                    <span v-if="emp.isActive && emp.kasbon > 0">- {{ formatCurrency(emp.kasbon) }}</span>
+                                    <span v-else-if="emp.isActive">{{ formatCurrency(0) }}</span>
+                                    <span v-else>Rp 0</span>
+                                </td>
+
+                                <!-- Pinjaman/Potongan -->
                                 <td class="px-6 py-4 font-semibold" :class="emp.isActive && emp.deduction > 0 ? 'text-rose-600' : 'text-slate-400'">
                                     <span v-if="emp.isActive && emp.deduction > 0">- {{ formatCurrency(emp.deduction) }}</span>
                                     <span v-else-if="emp.isActive">{{ formatCurrency(0) }}</span>
@@ -408,6 +838,14 @@ const exportCSV = () => {
                                 <!-- Total Diterima -->
                                 <td class="px-6 py-4 font-bold text-sm" :class="emp.isActive ? 'text-slate-900' : 'text-slate-400 italic'">
                                     {{ emp.isActive ? formatCurrency(emp.total) : 'Rp 0 (Ditangguhkan)' }}
+                                </td>
+
+                                <!-- Total Poin -->
+                                <td class="px-6 py-4 font-semibold text-slate-700">
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200/80 font-bold text-xs">
+                                        <svg class="w-3.5 h-3.5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"></path></svg>
+                                        {{ emp.currentPoints }} poin
+                                    </span>
                                 </td>
 
                                 <!-- Action Icons: Sesuaikan & Slip -->
@@ -431,7 +869,7 @@ const exportCSV = () => {
                             </tr>
 
                             <tr v-if="filteredEmployees.length === 0">
-                                <td colspan="7" class="px-6 py-12 text-center text-slate-400">
+                                <td colspan="9" class="px-6 py-12 text-center text-slate-400">
                                     Tidak ada data karyawan yang sesuai dengan kriteria pencarian.
                                 </td>
                             </tr>
@@ -500,116 +938,137 @@ const exportCSV = () => {
                 </div>
             </div>
 
-            <!-- Footer -->
-            <div class="pt-6 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-center text-xs text-slate-400 gap-2">
-                <div>© 2026 Premium Es Kristal. Semua hak dilindungi.</div>
-                <div class="flex items-center gap-4">
-                    <span>Sistem Payroll Terintegrasi Absensi & Shift WITA</span>
-                </div>
-            </div>
-
         </div>
 
-        <!-- MODAL SLIP GAJI SEMENTARA -->
-        <div v-if="showSlipModal && selectedEmployee" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
-            <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 duration-150">
+        <!-- MODAL SLIP GAJI -->
+        <div v-if="showSlipModal && selectedEmployee" class="fixed inset-0 z-50 overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center min-h-full">
+            <div class="bg-white rounded-2xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-slate-200/90 my-auto overflow-hidden animate-in fade-in zoom-in-95 duration-150 relative">
                 
-                <!-- Slip Header -->
-                <div class="flex items-start justify-between border-b border-slate-100 pb-4 mb-4">
-                    <div>
-                        <div class="flex items-center gap-2">
-                            <img src="/images/logo-premium.png" alt="Logo-Premium" class="w-8 h-8">
-                            <h3 class="text-base font-bold text-slate-900">Estimasi Slip Gaji Karyawan</h3>
+                <!-- Close Button in modal (top-right corner, hidden when printed) -->
+                <button @click="showSlipModal = false" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1 rounded-lg print:hidden transition-colors" title="Tutup">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+
+                <!-- PRINTABLE SLIP CONTENT -->
+                <div id="printable-slip-card" class="bg-white">
+                    <!-- Slip Header -->
+                    <div class="flex items-start justify-between pb-3.5 border-b border-slate-200">
+                        <div class="flex items-center gap-2 pt-1">
+                            <img src="/images/logo-premium.png" alt="Premium Kristal" class="w-8 h-8 object-contain">
+                            <span class="font-extrabold text-xs sm:text-sm text-sky-700 tracking-wider">PREMIUM KRISTAL</span>
                         </div>
-                        <p class="text-xs text-slate-500 mt-1">Periode 1 - 31 Oktober 2026 (Estimasi per 9 Oktober)</p>
+                        <div class="text-right">
+                            <h2 class="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight leading-none">SLIP GAJI</h2>
+                            <div class="inline-block mt-1.5 px-2.5 py-0.5 rounded-md bg-blue-50 border border-blue-200/80 text-blue-700 text-[10px] sm:text-[11px] font-bold uppercase tracking-tight">
+                                BULAN {{ activeMonthName.toUpperCase() }} {{ activeYear }}
+                            </div>
+                        </div>
                     </div>
-                    <button @click="showSlipModal = false" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
-                    </button>
+
+                    <!-- Employee Details -->
+                    <div class="py-3.5 border-b border-slate-200 text-xs space-y-1.5">
+                        <div class="grid grid-cols-[100px_16px_1fr]">
+                            <span class="text-slate-600 font-medium">Nama</span>
+                            <span class="text-slate-600">:</span>
+                            <span class="font-bold text-slate-900 uppercase">{{ selectedEmployee.name }}</span>
+                        </div>
+                        <div class="grid grid-cols-[100px_16px_1fr]">
+                            <span class="text-slate-600 font-medium">ID Karyawan</span>
+                            <span class="text-slate-600">:</span>
+                            <span class="font-medium text-slate-800">{{ selectedEmployee.id }}</span>
+                        </div>
+                        <div class="grid grid-cols-[100px_16px_1fr]">
+                            <span class="text-slate-600 font-medium">Divisi</span>
+                            <span class="text-slate-600">:</span>
+                            <span class="font-medium text-slate-800">{{ selectedEmployee.division }}</span>
+                        </div>
+                    </div>
+
+                    <!-- Income Section -->
+                    <div class="py-3.5 border-b border-slate-200 text-xs space-y-2">
+                        <div class="flex justify-between items-center text-slate-700">
+                            <div class="grid grid-cols-[100px_16px] items-center">
+                                <span class="font-medium text-slate-600">Gaji Pokok</span>
+                                <span class="text-slate-600">:</span>
+                            </div>
+                            <span class="font-medium text-slate-900">{{ formatNumber(slipGajiPokok) }}</span>
+                        </div>
+                        <div class="flex justify-between items-center text-slate-700">
+                            <div class="grid grid-cols-[100px_16px] items-center">
+                                <span class="font-medium text-slate-600">Tunjangan</span>
+                                <span class="text-slate-600">:</span>
+                            </div>
+                            <span class="font-medium text-slate-900">{{ slipTunjangan > 0 ? formatNumber(slipTunjangan) : '-' }}</span>
+                        </div>
+                        <div class="flex justify-between items-center text-slate-700">
+                            <div class="grid grid-cols-[100px_16px] items-center">
+                                <span class="font-medium text-slate-600">Reward</span>
+                                <span class="text-slate-600">:</span>
+                            </div>
+                            <span v-if="slipPoints > 0" class="text-slate-400 font-normal text-[11px] ml-auto mr-12">{{ slipPoints }} POIN</span>
+                            <span :class="slipReward > 0 ? 'text-emerald-600 font-medium' : 'text-slate-900'">
+                                {{ slipReward > 0 ? formatNumber(slipReward) : '-' }}
+                            </span>
+                        </div>
+                        <div class="flex justify-between items-center font-bold text-slate-900 pt-2.5">
+                            <span>Jumlah Gaji</span>
+                            <span>{{ formatNumber(slipJumlahGaji) }}</span>
+                        </div>
+                    </div>
+
+                    <!-- Deductions Section -->
+                    <div class="py-3.5 text-xs space-y-2">
+                        <div class="font-semibold text-slate-800">Potongan Gaji :</div>
+                        
+                        <div class="flex justify-between items-center text-slate-700">
+                            <span class="font-medium text-slate-600">Absen</span>
+                            <span v-if="slipAbsenDays > 0" class="text-slate-400 font-normal text-[11px] ml-auto mr-12">{{ slipAbsenDays }} HARI</span>
+                            <span :class="slipAbsenPotongan > 0 ? 'text-rose-600 font-medium' : 'text-slate-900'">
+                                {{ slipAbsenPotongan > 0 ? formatNumber(slipAbsenPotongan) : '-' }}
+                            </span>
+                        </div>
+
+                        <div class="flex justify-between items-center text-slate-700">
+                            <span class="font-medium text-slate-600">Kasbon</span>
+                            <span :class="slipKasbon > 0 ? 'text-rose-600 font-medium' : 'text-slate-900'">
+                                {{ slipKasbon > 0 ? formatNumber(slipKasbon) : '-' }}
+                            </span>
+                        </div>
+
+                        <div class="flex justify-between items-center text-slate-700">
+                            <span class="font-medium text-slate-600">Pinjaman/Potongan</span>
+                            <span :class="slipPinjaman > 0 ? 'text-rose-600 font-medium' : 'text-slate-900'">
+                                {{ slipPinjaman > 0 ? formatNumber(slipPinjaman) : '-' }}
+                            </span>
+                        </div>
+
+                        <div class="flex justify-between items-center font-bold text-slate-900 pt-2.5">
+                            <span>Jumlah Potongan</span>
+                            <span :class="slipJumlahPotongan > 0 ? 'text-rose-600 font-bold' : 'text-slate-900'">
+                                {{ slipJumlahPotongan > 0 ? formatNumber(slipJumlahPotongan) : '-' }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Total Net Gaji Box -->
+                    <div class="my-3.5 bg-blue-50/80 border border-blue-200/70 rounded-xl px-4 py-3 flex justify-between items-center">
+                        <span class="font-bold text-xs sm:text-sm text-[#1e5fa8]">Total Gaji Diterima</span>
+                        <span class="font-extrabold text-base sm:text-lg text-[#1e5fa8]">{{ formatNumber(slipTotalGajiDiterima) }}</span>
+                    </div>
+
+                    <!-- Signatures -->
+                    <div class="flex justify-end text-xs text-slate-700 mt-5 pt-1">
+                        <div class="text-left w-52 space-y-1">
+                            <p class="text-slate-600">Gorontalo, {{ slipSignatureDate }}</p>
+                            <p class="text-slate-600">Yang Menerima,</p>
+                            <div class="h-14"></div>
+                            <p class="font-bold uppercase text-slate-900 underline underline-offset-4 tracking-wide">{{ selectedEmployee.name }}</p>
+                        </div>
+                    </div>
                 </div>
 
-                <!-- Employee Identity Box -->
-                <div class="bg-slate-50 p-4 rounded-xl border border-slate-100 mb-5 text-xs grid grid-cols-2 gap-3">
-                    <div>
-                        <span class="text-slate-400 block text-[10px] uppercase font-semibold">Nama Karyawan</span>
-                        <span class="font-bold text-slate-800 text-sm">{{ selectedEmployee.name }}</span>
-                    </div>
-                    <div>
-                        <span class="text-slate-400 block text-[10px] uppercase font-semibold">ID / NIK</span>
-                        <span class="font-bold text-slate-800 text-sm">{{ selectedEmployee.id }}</span>
-                    </div>
-                    <div>
-                        <span class="text-slate-400 block text-[10px] uppercase font-semibold">Divisi Penugasan</span>
-                        <span class="font-medium text-slate-700">{{ selectedEmployee.division }}</span>
-                    </div>
-                    <div>
-                        <span class="text-slate-400 block text-[10px] uppercase font-semibold">Upah Pokok Harian</span>
-                        <span class="font-medium text-slate-700">{{ formatCurrency(selectedEmployee.dailyWage) }} / hari</span>
-                    </div>
-                    <div>
-                        <span class="text-slate-400 block text-[10px] uppercase font-semibold">Hari Dibayar Aktual</span>
-                        <span class="font-medium text-slate-700">{{ selectedEmployee.daysPaid }} Hari Kerja</span>
-                    </div>
-                    <div>
-                        <span class="text-slate-400 block text-[10px] uppercase font-semibold">Akumulasi Poin Presensi</span>
-                        <span class="font-bold text-blue-600">{{ selectedEmployee.currentPoints }} Poin</span>
-                    </div>
-                </div>
-
-                <!-- Breakdown Komponen Gaji -->
-                <div class="space-y-4 mb-6 text-xs">
-                    
-                    <!-- Penghasilan Kotor -->
-                    <div>
-                        <p class="font-bold text-slate-800 uppercase tracking-wider text-[11px] mb-2 flex items-center justify-between">
-                            <span>Komponen Pendapatan (+)</span>
-                            <span class="text-slate-500 font-normal">{{ selectedEmployee.daysPaid }} hari x {{ formatCurrency(selectedEmployee.dailyWage) }}</span>
-                        </p>
-                        <div class="bg-slate-50/60 rounded-lg p-3 space-y-2 border border-slate-100">
-                            <div class="flex justify-between items-center text-slate-600">
-                                <span>Gaji Pokok Kehadiran Berjalan</span>
-                                <span class="font-semibold text-slate-800">{{ formatCurrency(selectedEmployee.grossSalary) }}</span>
-                            </div>
-                            <div class="flex justify-between items-center text-slate-600">
-                                <span>Bonus Reward Poin (Bulan Berjalan)</span>
-                                <span class="font-semibold text-slate-800">{{ formatCurrency(selectedEmployee.reward) }}</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Potongan -->
-                    <div>
-                        <p class="font-bold text-slate-800 uppercase tracking-wider text-[11px] mb-2">
-                            Komponen Pemotongan / Denda (-)
-                        </p>
-                        <div class="bg-rose-50/40 rounded-lg p-3 space-y-2 border border-rose-100">
-                            <div v-if="selectedEmployee.deductionsDetail.length > 0" class="space-y-1.5">
-                                <div v-for="(item, idx) in selectedEmployee.deductionsDetail" :key="idx" class="flex justify-between items-center text-rose-700 text-xs">
-                                    <span>{{ item.reason }}</span>
-                                    <span class="font-semibold">- {{ formatCurrency(item.amount) }}</span>
-                                </div>
-                            </div>
-                            <div v-else class="text-slate-500 text-xs italic">
-                                Tidak ada catatan denda / pemotongan absensi.
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Total Diterima Net -->
-                    <div class="pt-3 border-t border-slate-200 flex items-center justify-between">
-                        <div>
-                            <span class="text-xs font-bold text-slate-900 block">Total Estimasi Diterima</span>
-                            <span class="text-[10px] text-slate-400">Take home pay berjalan</span>
-                        </div>
-                        <div class="text-xl font-extrabold text-blue-600">
-                            {{ formatCurrency(selectedEmployee.total) }}
-                        </div>
-                    </div>
-
-                </div>
-
-                <!-- Modal Actions -->
-                <div class="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
+                <!-- Modal Actions (Hidden in Print) -->
+                <div class="flex items-center justify-end gap-3 pt-4 border-t border-slate-100 mt-4 print:hidden">
                     <button @click="showSlipModal = false" class="px-4 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors">
                         Tutup
                     </button>
@@ -623,12 +1082,12 @@ const exportCSV = () => {
         </div>
 
         <!-- MODAL PREVIEW CETAK REKAP LENGKAP -->
-        <div v-if="showPrintRecapModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
-            <div class="bg-white rounded-2xl max-w-4xl w-full p-6 shadow-2xl border border-slate-100 max-h-[90vh] flex flex-col">
-                <div class="flex items-center justify-between border-b border-slate-100 pb-4 mb-4">
+        <div v-if="showPrintRecapModal" class="fixed inset-0 z-50 overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center min-h-full">
+            <div class="bg-white rounded-2xl max-w-4xl w-full p-5 sm:p-6 shadow-2xl border border-slate-100 my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3.5rem)] flex flex-col overflow-hidden">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-4 mb-4 shrink-0">
                     <div>
-                        <h3 class="text-lg font-bold text-slate-900">Preview Rekapitulasi Gaji Karyawan</h3>
-                        <p class="text-xs text-slate-500">PT. Premium Es Kristal • Periode 1-31 Oktober 2026</p>
+                        <h3 class="text-base sm:text-lg font-bold text-slate-900">Preview Rekapitulasi Gaji Karyawan</h3>
+                        <p class="text-xs text-slate-500">PT. Premium Es Kristal • Periode {{ periodDateRange }}</p>
                     </div>
                     <button @click="showPrintRecapModal = false" class="text-slate-400 hover:text-slate-600 p-1">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
@@ -642,10 +1101,11 @@ const exportCSV = () => {
                                 <th class="p-3">No</th>
                                 <th class="p-3">Nama Karyawan</th>
                                 <th class="p-3">Divisi</th>
+                                <th class="p-3 text-right">Gaji Pokok</th>
                                 <th class="p-3 text-center">Hari Kerja</th>
-                                <th class="p-3 text-right">Gaji Berjalan</th>
+                                <th class="p-3 text-center">Absen</th>
                                 <th class="p-3 text-right">Potongan</th>
-                                <th class="p-3 text-right">Total Bersih</th>
+                                <th class="p-3 text-right">Sisa Gaji</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100">
@@ -653,8 +1113,9 @@ const exportCSV = () => {
                                 <td class="p-3 font-mono">{{ idx + 1 }}</td>
                                 <td class="p-3 font-bold text-slate-900">{{ emp.name }}</td>
                                 <td class="p-3">{{ emp.division }}</td>
+                                <td class="p-3 text-right font-medium">{{ formatCurrency(emp.monthlyBaseSalary) }}</td>
                                 <td class="p-3 text-center">{{ emp.daysPaid }} Hari</td>
-                                <td class="p-3 text-right font-medium">{{ formatCurrency(emp.grossSalary) }}</td>
+                                <td class="p-3 text-center">{{ emp.daysAbsent }} Hari</td>
                                 <td class="p-3 text-right" :class="emp.deduction > 0 ? 'text-rose-600 font-medium' : 'text-slate-500'">
                                     {{ emp.deduction > 0 ? '- ' + formatCurrency(emp.deduction) : 'Rp 0' }}
                                 </td>
@@ -663,16 +1124,15 @@ const exportCSV = () => {
                         </tbody>
                         <tfoot class="bg-slate-50/80 font-bold border-t border-slate-200 text-slate-900">
                             <tr>
-                                <td colspan="4" class="p-3 text-right">Grand Total:</td>
-                                <td class="p-3 text-right font-bold">{{ formatCurrency(5565000) }}</td>
-                                <td class="p-3 text-right text-rose-600 font-bold">- {{ formatCurrency(totalDeductions) }}</td>
+                                <td colspan="6" class="p-3 text-right">Grand Total:</td>
+                                <td class="p-3 text-right text-rose-600 font-bold">{{ totalDeductions > 0 ? '- ' + formatCurrency(totalDeductions) : 'Rp 0' }}</td>
                                 <td class="p-3 text-right text-blue-600 font-extrabold">{{ formatCurrency(totalGross) }}</td>
                             </tr>
                         </tfoot>
                     </table>
                 </div>
 
-                <div class="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
+                <div class="flex items-center justify-end gap-3 pt-3 border-t border-slate-100 shrink-0">
                     <button @click="showPrintRecapModal = false" class="px-4 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors">
                         Tutup
                     </button>
@@ -685,61 +1145,64 @@ const exportCSV = () => {
         </div>
 
         <!-- MODAL SESUAIKAN BONUS & POTONGAN -->
-        <div v-if="showAdjustmentModal && selectedEmployee" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
-            <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 flex flex-col space-y-4">
-                <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div v-if="showAdjustmentModal && selectedEmployee" class="fixed inset-0 z-50 overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center min-h-full">
+            <div class="bg-white rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-slate-100 my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3.5rem)] flex flex-col overflow-hidden space-y-4">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-3 shrink-0">
                     <div>
                         <h3 class="text-base font-bold text-slate-900">Sesuaikan Bonus & Potongan</h3>
-                        <p class="text-xs text-slate-500">{{ selectedEmployee.name }} ({{ selectedEmployee.id }})</p>
+                        <p class="text-xs text-slate-500">{{ selectedEmployee.name }} ({{ selectedEmployee.id }}<span v-if="selectedEmployee.username"> • @{{ selectedEmployee.username }}</span>)</p>
                     </div>
                     <button @click="showAdjustmentModal = false" class="text-slate-400 hover:text-slate-600 p-1">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
                     </button>
                 </div>
 
-                <!-- Existing Adjustments List -->
-                <div v-if="selectedEmployee.adjustments && selectedEmployee.adjustments.length > 0" class="space-y-2 max-h-40 overflow-y-auto pr-1">
-                    <p class="text-xs font-semibold text-slate-700">Penyesuaian Aktif:</p>
-                    <div v-for="adj in selectedEmployee.adjustments" :key="adj.id" class="flex items-center justify-between p-2.5 rounded-lg border text-xs" :class="adj.type === 'bonus' ? 'bg-emerald-50/70 border-emerald-200 text-emerald-800' : 'bg-rose-50/70 border-rose-200 text-rose-800'">
-                        <div>
-                            <span class="font-bold">{{ adj.title }}</span>
-                            <span class="text-[10px] ml-1.5 opacity-70">({{ adj.type === 'bonus' ? '+' : '-' }} Rp {{ adj.amount.toLocaleString('id-ID') }})</span>
+                <div class="overflow-y-auto flex-1 space-y-4 pr-1">
+                    <!-- Existing Adjustments List -->
+                    <div v-if="selectedEmployee.adjustments && selectedEmployee.adjustments.length > 0" class="space-y-2 max-h-40 overflow-y-auto pr-1">
+                        <p class="text-xs font-semibold text-slate-700">Penyesuaian Aktif:</p>
+                        <div v-for="adj in selectedEmployee.adjustments" :key="adj.id" class="flex items-center justify-between p-2.5 rounded-lg border text-xs" :class="['bonus', 'tunjangan'].includes(adj.type) ? 'bg-emerald-50/70 border-emerald-200 text-emerald-800' : (adj.type === 'kasbon' ? 'bg-amber-50/70 border-amber-200 text-amber-800' : 'bg-rose-50/70 border-rose-200 text-rose-800')">
+                            <div>
+                                <span class="font-bold">{{ adj.title }}</span>
+                                <span class="text-[10px] ml-1.5 opacity-70">({{ ['bonus', 'tunjangan'].includes(adj.type) ? '+' : '-' }} Rp {{ (Number(adj.amount) || 0).toLocaleString('id-ID') }})</span>
+                            </div>
+                            <button @click="removeAdjustment(selectedEmployee.id, adj.id)" class="text-slate-400 hover:text-rose-600 p-1" title="Hapus Penyesuaian">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                            </button>
                         </div>
-                        <button @click="removeAdjustment(selectedEmployee.id, adj.id)" class="text-slate-400 hover:text-rose-600 p-1" title="Hapus Penyesuaian">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
-                        </button>
                     </div>
+
+                    <!-- Form Add Adjustment -->
+                    <form @submit.prevent="submitAdjustment" class="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-3">
+                        <p class="text-xs font-bold text-slate-800">Tambah Penyesuaian Baru:</p>
+                        
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="text-[11px] font-semibold text-slate-600 block mb-1">Jenis</label>
+                                <select v-model="adjustmentForm.type" class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:ring-1 focus:ring-blue-500 outline-none">
+                                    <option value="tunjangan">+ Tunjangan</option>
+                                    <option value="kasbon">- Kasbon</option>
+                                    <option value="potongan">- Pinjaman / Potongan</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-semibold text-slate-600 block mb-1">Jumlah (Rp)</label>
+                                <input v-model="adjustmentForm.amount" type="number" step="10000" class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:ring-1 focus:ring-blue-500 outline-none" placeholder="50000" />
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="text-[11px] font-semibold text-slate-600 block mb-1">Keterangan / Alasan</label>
+                            <input v-model="adjustmentForm.title" type="text" class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:ring-1 focus:ring-blue-500 outline-none" placeholder="Contoh: Kasbon / Tunjangan / Pinjaman..." />
+                        </div>
+
+                        <button type="submit" class="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-xs transition-colors">
+                            Tambahkan Penyesuaian
+                        </button>
+                    </form>
                 </div>
 
-                <!-- Form Add Adjustment -->
-                <form @submit.prevent="submitAdjustment" class="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-3">
-                    <p class="text-xs font-bold text-slate-800">Tambah Penyesuaian Baru:</p>
-                    
-                    <div class="grid grid-cols-2 gap-3">
-                        <div>
-                            <label class="text-[11px] font-semibold text-slate-600 block mb-1">Jenis</label>
-                            <select v-model="adjustmentForm.type" class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:ring-1 focus:ring-blue-500 outline-none">
-                                <option value="bonus">+ Bonus Tambahan</option>
-                                <option value="potongan">- Potongan / Denda</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label class="text-[11px] font-semibold text-slate-600 block mb-1">Jumlah (Rp)</label>
-                            <input v-model="adjustmentForm.amount" type="number" step="10000" class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:ring-1 focus:ring-blue-500 outline-none" placeholder="50000" />
-                        </div>
-                    </div>
-
-                    <div>
-                        <label class="text-[11px] font-semibold text-slate-600 block mb-1">Keterangan / Alasan</label>
-                        <input v-model="adjustmentForm.title" type="text" class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:ring-1 focus:ring-blue-500 outline-none" placeholder="Contoh: Bonus Lembur Shift 3 / Kasbon..." />
-                    </div>
-
-                    <button type="submit" class="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-xs transition-colors">
-                        Tambahkan Penyesuaian
-                    </button>
-                </form>
-
-                <div class="flex justify-end pt-2 border-t border-slate-100">
+                <div class="flex justify-end pt-2 border-t border-slate-100 shrink-0">
                     <button @click="showAdjustmentModal = false" class="px-4 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors">
                         Selesai
                     </button>
@@ -748,3 +1211,27 @@ const exportCSV = () => {
         </div>
 
 </template>
+
+<style scoped>
+@media print {
+    body * {
+        visibility: hidden;
+    }
+    #printable-slip-card,
+    #printable-slip-card * {
+        visibility: visible;
+    }
+    #printable-slip-card {
+        position: fixed;
+        left: 50%;
+        top: 20px;
+        transform: translateX(-50%);
+        width: 100%;
+        max-width: 440px;
+        margin: 0 auto;
+        padding: 0;
+        box-shadow: none !important;
+        border: none !important;
+    }
+}
+</style>

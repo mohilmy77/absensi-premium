@@ -1,5 +1,5 @@
 <script setup>
-import { Head } from '@inertiajs/vue3';
+import { Head, router } from '@inertiajs/vue3';
 import { ref, computed, watch } from 'vue';
 import { 
     attendanceRecords, 
@@ -8,6 +8,25 @@ import {
     deleteAttendanceRecord,
     createSampleSelfie
 } from '@/stores/appState.js';
+
+const props = defineProps({
+    employees: Array,
+    records: Array,
+});
+
+const currentEmployeesList = computed(() => {
+    if (props.employees && props.employees.length > 0) {
+        return props.employees;
+    }
+    return employees.value;
+});
+
+const allAttendanceRecords = computed(() => {
+    if (props.records && props.records.length > 0) {
+        return props.records;
+    }
+    return attendanceRecords.value;
+});
 
 const searchQuery = ref('');
 const selectedDivision = ref('Semua divisi');
@@ -119,29 +138,60 @@ const triggerToast = (msg) => {
 };
 
 const statuses = ['Tepat waktu', 'Terlambat', 'Sakit', 'Izin disetujui', 'Cuti', 'Alpa'];
+const manualStatuses = ['Izin', 'Sakit', 'Alpa'];
 
 const form = ref({
     employeeId: '',
-    shift: 'Shift 1',
     date: new Date().toISOString().split('T')[0],
-    timeIn: '08:00',
-    timeOut: '-',
-    status: 'Tepat waktu',
+    status: 'Izin',
     notes: '',
+    attachmentFile: null,
     attachmentUrl: null,
 });
 
+// Revision 2: Only show employees who have NOT yet recorded attendance on form.date
+const availableEmployees = computed(() => {
+    const selectedDate = form.value.date;
+    const recordedKeys = new Set();
+    allAttendanceRecords.value.forEach(r => {
+        if (r.date === selectedDate) {
+            if (r.userId) recordedKeys.add(String(r.userId));
+            if (r.employeeId) recordedKeys.add(String(r.employeeId));
+            if (r.nik) recordedKeys.add(String(r.nik));
+            if (r.name) recordedKeys.add(r.name);
+        }
+    });
+
+    return currentEmployeesList.value.filter(emp => {
+        const idStr = String(emp.id || '');
+        const nikStr = String(emp.nik || '');
+        const nameStr = emp.name;
+        return !recordedKeys.has(idStr) && !recordedKeys.has(nikStr) && !recordedKeys.has(nameStr);
+    });
+});
+
+watch(() => form.value.date, () => {
+    const exists = availableEmployees.value.some(e => e.id === form.value.employeeId);
+    if (!exists) {
+        form.value.employeeId = availableEmployees.value[0]?.id || '';
+    }
+});
+
 const openAddModal = () => {
+    const today = new Date().toISOString().split('T')[0];
     form.value = {
-        employeeId: employees.value[0]?.id || '',
-        shift: 'Shift 1',
-        date: new Date().toISOString().split('T')[0],
-        timeIn: '07:50',
-        timeOut: '-',
-        status: 'Tepat waktu',
+        employeeId: '',
+        date: today,
+        status: 'Izin',
         notes: '',
+        attachmentFile: null,
         attachmentUrl: null,
     };
+    setTimeout(() => {
+        if (availableEmployees.value.length > 0) {
+            form.value.employeeId = availableEmployees.value[0].id;
+        }
+    }, 10);
     showModal.value = true;
 };
 
@@ -181,54 +231,46 @@ const formatDateSlash = (dateStr) => {
 const handleFileUpload = (e) => {
     const file = e.target.files[0];
     if (file) {
+        form.value.attachmentFile = file;
         const reader = new FileReader();
         reader.onload = (event) => {
             form.value.attachmentUrl = event.target.result;
         };
         reader.readAsDataURL(file);
+    } else {
+        form.value.attachmentFile = null;
+        form.value.attachmentUrl = null;
     }
 };
 
 const submitRecord = () => {
-    const emp = employees.value.find(e => e.id === form.value.employeeId);
-    if (!emp) {
-        alert('Pilih karyawan terlebih dahulu!');
+    if (!form.value.employeeId) {
+        alert('Pilih karyawan yang belum absen terlebih dahulu!');
         return;
     }
 
-    // Points calculation based on status
-    let points = '+30';
-    if (form.value.status === 'Terlambat') {
-        points = '+20';
-    } else if (['Sakit', 'Izin disetujui', 'Cuti'].includes(form.value.status)) {
-        points = '-';
-    } else if (form.value.status === 'Alpa') {
-        points = '0';
+    const emp = currentEmployeesList.value.find(e => e.id === form.value.employeeId || e.nik === form.value.employeeId);
+    const targetUserId = typeof emp?.id === 'number' ? emp.id : (emp?.userId || form.value.employeeId);
+
+    const formData = new FormData();
+    formData.append('user_id', targetUserId);
+    formData.append('status', form.value.status);
+    formData.append('date', form.value.date);
+    if (form.value.notes) {
+        formData.append('notes', form.value.notes);
+    }
+    if (form.value.attachmentFile) {
+        formData.append('attachment', form.value.attachmentFile);
     }
 
-    // Generate selfie photo or use uploaded image
-    const photo = form.value.attachmentUrl || (['Sakit', 'Izin disetujui', 'Cuti', 'Alpa'].includes(form.value.status) ? null : createSampleSelfie(emp.name, form.value.timeIn));
-
-    addAttendanceRecord({
-        employeeId: emp.id,
-        name: emp.name,
-        division: emp.division,
-        shift: form.value.shift,
-        date: form.value.date,
-        timeIn: ['Sakit', 'Izin disetujui', 'Cuti', 'Alpa'].includes(form.value.status) ? '-' : form.value.timeIn,
-        timeOut: form.value.timeOut || '-',
-        status: form.value.status,
-        points,
-        photo,
-        lat: 0.539716,
-        lng: 123.058278,
-        distanceMeters: 8,
-        notes: form.value.notes || 'Dicatat manual oleh admin',
-        attachment: form.value.attachmentUrl,
+    router.post(route('admin.manual.store'), formData, {
+        preserveScroll: true,
+        onSuccess: () => {
+            triggerToast(`Catatan absensi ${form.value.status} untuk ${emp?.name || 'karyawan'} berhasil disimpan!`);
+            showModal.value = false;
+        },
+        onError: (errors) => alert(Object.values(errors)[0] || 'Gagal menyimpan absensi manual.'),
     });
-
-    triggerToast(`Absensi manual untuk ${emp.name} berhasil disimpan!`);
-    showModal.value = false;
 };
 
 const confirmDelete = (rec) => {
@@ -239,6 +281,19 @@ const confirmDelete = (rec) => {
 const executeDelete = () => {
     if (recordToDelete.value) {
         const name = recordToDelete.value.name;
+        if (typeof recordToDelete.value.id === 'number') {
+            router.delete(route('admin.manual.destroy', recordToDelete.value.id), {
+                preserveScroll: true,
+                onSuccess: () => {
+                    triggerToast(`Catatan absensi ${name} berhasil dihapus. Karyawan kini dapat melakukan absensi ulang.`);
+                    showDeleteModal.value = false;
+                    recordToDelete.value = null;
+                },
+                onError: (errors) => alert(Object.values(errors)[0] || 'Gagal menghapus absensi.'),
+            });
+            return;
+        }
+
         deleteAttendanceRecord(recordToDelete.value.id);
         triggerToast(`Catatan absensi ${name} berhasil dihapus. Karyawan kini dapat melakukan absensi ulang.`);
         showDeleteModal.value = false;
@@ -252,7 +307,7 @@ const filteredRecords = computed(() => {
     const sevenDaysAgoStr = getDaysAgoStr(7);
     const monthPrefix = getCurrentMonthPrefix();
 
-    return attendanceRecords.value.filter(att => {
+    return allAttendanceRecords.value.filter(att => {
         const query = searchQuery.value.toLowerCase().trim();
         const matchName = !query ||
             att.name.toLowerCase().includes(query) ||
@@ -289,9 +344,9 @@ const filteredRecords = computed(() => {
 });
 
 // Dynamic metrics computed from filtered attendance records
-const countHadir = computed(() => filteredRecords.value.filter(r => r.status === 'Tepat waktu' || r.status === 'Terlambat').length);
-const countTerlambat = computed(() => filteredRecords.value.filter(r => r.status === 'Terlambat').length);
-const countIzinSakit = computed(() => filteredRecords.value.filter(r => r.status.includes('Izin') || r.status.includes('Sakit') || r.status === 'Cuti').length);
+const countHadir = computed(() => filteredRecords.value.filter(r => (r.status || '').includes('Tepat waktu') || (r.status || '').includes('Terlambat')).length);
+const countTerlambat = computed(() => filteredRecords.value.filter(r => (r.status || '').includes('Terlambat')).length);
+const countIzinSakit = computed(() => filteredRecords.value.filter(r => (r.status || '').includes('Izin') || (r.status || '').includes('Sakit') || r.status === 'Cuti').length);
 const countAlpa = computed(() => filteredRecords.value.filter(r => r.status === 'Alpa').length);
 
 const metrics = computed(() => [
@@ -333,36 +388,59 @@ watch([searchQuery, selectedDivision, selectedShift, selectedPeriod, customStart
     currentPage.value = 1;
 });
 
-const exportAttendanceCSV = () => {
-    const headers = ['ID,EmployeeID,Nama,Divisi,Shift,Tanggal,Jam Masuk,Jam Pulang,Status,Poin,Catatan'];
-    const rows = filteredRecords.value.map(r => 
-        `"${r.id}","${r.employeeId || ''}","${r.name}","${r.division}","${r.shift}","${r.date || ''}","${r.timeIn}","${r.timeOut || '-'}","${r.status}","${r.points}","${r.notes || ''}"`
-    );
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers, ...rows].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', 'rekap_absensi_gorontalo.csv');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    triggerToast('Rekap absensi berhasil diekspor ke rekap_absensi_gorontalo.csv');
+const exportAttendanceExcel = () => {
+    try {
+        let startDate = '';
+        let endDate = '';
+        if (selectedPeriod.value === 'Hari Ini') {
+            startDate = getTodayStr();
+            endDate = getTodayStr();
+        } else if (selectedPeriod.value === 'Kemarin') {
+            startDate = getYesterdayStr();
+            endDate = getYesterdayStr();
+        } else if (selectedPeriod.value === '7 Hari Terakhir') {
+            startDate = getDaysAgoStr(7);
+            endDate = getTodayStr();
+        } else if (selectedPeriod.value === 'Bulan Ini') {
+            const prefix = getCurrentMonthPrefix();
+            startDate = `${prefix}-01`;
+            const now = new Date();
+            const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+            endDate = `${prefix}-${String(lastDay).padStart(2, '0')}`;
+        } else if (selectedPeriod.value === 'Kustom') {
+            startDate = customStartDate.value;
+            endDate = customEndDate.value;
+        }
+
+        const params = {};
+        if (searchQuery.value) params.search = searchQuery.value;
+        if (selectedDivision.value && selectedDivision.value !== 'Semua divisi') params.division = selectedDivision.value;
+        if (selectedShift.value && selectedShift.value !== 'Semua shift') params.shift = selectedShift.value;
+        if (startDate) params.start_date = startDate;
+        if (endDate) params.end_date = endDate;
+
+        window.location.href = route('admin.manual.export', params);
+        triggerToast('Mengunduh rekap absensi Excel (.xlsx)...');
+    } catch (e) {
+        console.error('Export error:', e);
+        triggerToast('Gagal mengunduh rekap absensi.');
+    }
 };
 </script>
 
 <template>
     <Head title="Rekap Absensi" />
 
-    <div class="p-8 max-w-[1600px] mx-auto w-full space-y-6">
+    <div class="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto w-full space-y-6">
             
             <!-- Header Section -->
-            <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                 <div>
-                    <h1 class="text-3xl font-extrabold text-slate-900 tracking-tight">Rekap absensi</h1>
-                    <p class="text-slate-500 mt-1">Pantau kehadiran real-time, verifikasi bukti foto selfie, dan kelola status absensi karyawan.</p>
+                    <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Rekap absensi</h1>
+                    <p class="text-xs sm:text-sm text-slate-500 mt-1">Pantau kehadiran real-time, verifikasi bukti foto selfie, dan kelola status absensi karyawan.</p>
                 </div>
-                <div class="flex items-center gap-3">
-                    <button @click="openAddModal" class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg text-sm font-semibold flex items-center gap-2 transition-colors shadow-sm">
+                <div class="flex items-center gap-3 w-full sm:w-auto">
+                    <button @click="openAddModal" class="w-full sm:w-auto justify-center bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg text-sm font-semibold flex items-center gap-2 transition-colors shadow-sm">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>
                         Catat absensi manual
                     </button>
@@ -403,20 +481,20 @@ const exportAttendanceCSV = () => {
                                 {{ filteredRecords.length }} catatan absensi ditemukan dalam sistem
                             </p>
                         </div>
-                        <div class="flex flex-wrap items-center gap-2.5">
+                        <div class="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full xl:w-auto">
                             <!-- Search -->
-                            <div class="relative">
-                                <input v-model="searchQuery" type="text" placeholder="Cari nama / NIK..." 
-                                    class="w-44 sm:w-52 pl-9 pr-3.5 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 transition-all">
+                            <div class="relative flex-1 sm:flex-initial min-w-[160px]">
+                                <input v-model="searchQuery" type="text" placeholder="Cari nama / ID..." 
+                                    class="w-full sm:w-52 pl-9 pr-3.5 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 transition-all">
                                 <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
                                 </svg>
                             </div>
 
                             <!-- Periode / Tanggal Dropdown -->
-                            <div class="relative inline-block">
+                            <div class="relative inline-block flex-1 sm:flex-initial">
                                 <select v-model="selectedPeriod" 
-                                    class="appearance-none pl-3.5 pr-10 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 cursor-pointer transition-all">
+                                    class="w-full sm:w-auto appearance-none pl-3.5 pr-10 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 cursor-pointer transition-all">
                                     <option v-for="opt in periodOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
                                 </select>
                                 <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-400">
@@ -427,9 +505,9 @@ const exportAttendanceCSV = () => {
                             </div>
 
                             <!-- Division Dropdown -->
-                            <div class="relative inline-block">
+                            <div class="relative inline-block flex-1 sm:flex-initial">
                                 <select v-model="selectedDivision" 
-                                    class="appearance-none pl-3.5 pr-10 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 cursor-pointer transition-all">
+                                    class="w-full sm:w-auto appearance-none pl-3.5 pr-10 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 cursor-pointer transition-all">
                                     <option v-for="div in divisions" :key="div" :value="div">{{ div }}</option>
                                 </select>
                                 <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-400">
@@ -440,9 +518,9 @@ const exportAttendanceCSV = () => {
                             </div>
 
                             <!-- Shift Dropdown -->
-                            <div class="relative inline-block">
+                            <div class="relative inline-block flex-1 sm:flex-initial">
                                 <select v-model="selectedShift" 
-                                    class="appearance-none pl-3.5 pr-10 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 cursor-pointer transition-all">
+                                    class="w-full sm:w-auto appearance-none pl-3.5 pr-10 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 cursor-pointer transition-all">
                                     <option v-for="sh in shiftsList" :key="sh" :value="sh">{{ sh }}</option>
                                 </select>
                                 <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-400">
@@ -458,10 +536,10 @@ const exportAttendanceCSV = () => {
                                 <span>Reset</span>
                             </button>
 
-                            <!-- Export CSV -->
-                            <button @click="exportAttendanceCSV" title="Ekspor data hasil filter ke CSV" class="h-[34px] px-3.5 flex items-center gap-1.5 border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white text-slate-700 text-xs font-semibold transition-colors shadow-xs">
+                            <!-- Export Excel -->
+                            <button @click="exportAttendanceExcel" title="Ekspor data hasil filter ke Excel" class="h-[34px] px-3.5 flex items-center gap-1.5 border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white text-slate-700 text-xs font-semibold transition-colors shadow-xs ml-auto sm:ml-0">
                                 <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
-                                <span>Ekspor CSV</span>
+                                <span>Ekspor Excel</span>
                             </button>
                         </div>
                     </div>
@@ -490,7 +568,7 @@ const exportAttendanceCSV = () => {
                     <table class="w-full text-left text-sm whitespace-nowrap">
                         <thead class="bg-slate-50 border-b border-slate-100 text-xs text-slate-500">
                             <tr>
-                                <th class="px-6 py-4 font-semibold">Karyawan</th>
+                                <th class="px-6 py-4 font-semibold">Karyawan (ID / Username)</th>
                                 <th class="px-6 py-4 font-semibold">Divisi</th>
                                 <th class="px-6 py-4 font-semibold">Shift</th>
                                 <th class="px-6 py-4 font-semibold">Tanggal</th>
@@ -511,7 +589,8 @@ const exportAttendanceCSV = () => {
                                         </div>
                                         <div>
                                             <p class="font-bold text-slate-900 text-sm">{{ att.name }}</p>
-                                            <p class="text-[11px] text-slate-400 mt-0.5">{{ att.employeeId || att.id }}</p>
+                                            <p class="text-[11px] text-slate-400 mt-0.5 font-mono">
+                                            </p>
                                         </div>
                                     </div>
                                 </td>
@@ -531,16 +610,16 @@ const exportAttendanceCSV = () => {
                                 <td class="px-6 py-4 text-center">
                                     <span class="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold border"
                                         :class="{
-                                            'bg-emerald-50 text-emerald-600 border-emerald-100': att.status === 'Tepat waktu',
-                                            'bg-amber-50 text-amber-600 border-amber-100': att.status === 'Terlambat',
-                                            'bg-sky-50 text-sky-600 border-sky-100': att.status === 'Izin disetujui' || att.status === 'Izin',
-                                            'bg-indigo-50 text-indigo-600 border-indigo-100': att.status === 'Sakit' || att.status === 'Cuti',
+                                            'bg-emerald-50 text-emerald-600 border-emerald-100': (att.status || '').includes('Tepat waktu'),
+                                            'bg-amber-50 text-amber-600 border-amber-100': (att.status || '').includes('Terlambat'),
+                                            'bg-sky-50 text-sky-600 border-sky-100': (att.status || '').includes('Izin'),
+                                            'bg-indigo-50 text-indigo-600 border-indigo-100': (att.status || '').includes('Sakit') || att.status === 'Cuti',
                                             'bg-rose-50 text-rose-600 border-rose-100': att.status === 'Alpa',
                                         }">
-                                        <svg v-if="att.status === 'Tepat waktu'" class="w-3 h-3 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"></path></svg>
-                                        <svg v-if="att.status === 'Terlambat'" class="w-3 h-3 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                                        <svg v-if="att.status.includes('Izin') || att.status === 'Sakit'" class="w-3 h-3 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4"></path></svg>
-                                        {{ att.status }}
+                                        <svg v-if="(att.status || '').includes('Tepat waktu')" class="w-3 h-3 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"></path></svg>
+                                        <svg v-if="(att.status || '').includes('Terlambat')" class="w-3 h-3 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                                        <svg v-if="(att.status || '').includes('Izin') || (att.status || '').includes('Sakit')" class="w-3 h-3 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4"></path></svg>
+                                        {{ att.status || 'Belum presensi' }}
                                     </span>
                                 </td>
                                 <!-- Bukti Foto Column (Masuk & Pulang) -->
@@ -630,9 +709,9 @@ const exportAttendanceCSV = () => {
         </div>
 
         <!-- Bukti Foto Modal (Lightbox) -->
-        <div v-if="showPhotoModal && selectedPhotoRecord" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
-            <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden transform transition-all">
-                <div class="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
+        <div v-if="showPhotoModal && selectedPhotoRecord" class="fixed inset-0 z-50 overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center min-h-full">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3.5rem)] flex flex-col overflow-hidden transform transition-all">
+                <div class="px-5 sm:px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50 shrink-0">
                     <div>
                         <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
                             <span>Verifikasi Bukti Foto Absen {{ selectedPhotoType === 'pulang' ? 'Pulang' : 'Masuk' }}</span>
@@ -646,7 +725,7 @@ const exportAttendanceCSV = () => {
                 </div>
 
                 <!-- Toggle Selector Masuk / Pulang if both or Pulang available -->
-                <div v-if="selectedPhotoRecord.photoOut || (selectedPhotoRecord.photo && selectedPhotoRecord.timeOut !== '-')" class="px-6 pt-3 bg-white">
+                <div v-if="selectedPhotoRecord.photoOut || (selectedPhotoRecord.photo && selectedPhotoRecord.timeOut !== '-')" class="px-5 sm:px-6 pt-3 bg-white shrink-0">
                     <div class="flex items-center gap-2 p-1 bg-slate-100 rounded-xl">
                         <button @click="selectedPhotoType = 'masuk'" 
                             class="flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5"
@@ -663,7 +742,7 @@ const exportAttendanceCSV = () => {
                     </div>
                 </div>
 
-                <div class="p-6 space-y-4">
+                <div class="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1">
                     <!-- Photo Display Container -->
                     <div class="rounded-xl overflow-hidden border border-slate-200 bg-slate-900 shadow-inner flex items-center justify-center aspect-4/3 relative">
                         <img v-if="currentModalPhoto" 
@@ -706,7 +785,7 @@ const exportAttendanceCSV = () => {
                         </div>
                     </div>
                 </div>
-                <div class="px-6 py-3.5 border-t border-slate-100 bg-slate-50 flex justify-end">
+                <div class="px-5 sm:px-6 py-3.5 border-t border-slate-100 bg-slate-50 flex justify-end shrink-0">
                     <button @click="showPhotoModal = false" class="px-4 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors">
                         Tutup
                     </button>
@@ -715,74 +794,74 @@ const exportAttendanceCSV = () => {
         </div>
 
         <!-- Add Manual Attendance Modal -->
-        <div v-if="showModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
-            <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden transform transition-all">
-                <div class="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+        <div v-if="showModal" class="fixed inset-0 z-50 overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center min-h-full">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3.5rem)] flex flex-col overflow-hidden transform transition-all">
+                <div class="px-5 sm:px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/70 shrink-0">
                     <div>
-                        <h3 class="text-lg font-bold text-slate-900">Catat Absensi Manual</h3>
+                        <h3 class="text-base sm:text-lg font-bold text-slate-900">Catat Absensi Manual</h3>
                         <p class="text-xs text-slate-500 mt-0.5">Input kehadiran, sakit, izin, atau alpa oleh admin.</p>
                     </div>
                     <button @click="showModal = false" class="text-slate-400 hover:text-slate-600 transition-colors p-1 rounded-md hover:bg-slate-100">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
                     </button>
                 </div>
-                <div class="p-6">
+                <div class="p-5 sm:p-6 overflow-y-auto flex-1">
                     <form @submit.prevent="submitRecord" class="space-y-4">
                         <div class="space-y-1.5">
-                            <label class="text-xs font-semibold text-slate-600">Pilih Karyawan <span class="text-rose-500">*</span></label>
-                            <div class="relative">
+                            <label class="text-xs font-semibold text-slate-600 flex items-center justify-between">
+                                <span>Pilih Karyawan <span class="text-rose-500">*</span></span>
+                                <span class="text-[10px] text-blue-600 font-semibold bg-blue-50 px-1.5 py-0.5 rounded">Hanya yang belum absen</span>
+                            </label>
+                            <div class="relative" v-if="availableEmployees.length > 0">
                                 <select v-model="form.employeeId" class="w-full appearance-none bg-slate-50 border border-slate-200 rounded-lg pl-3.5 pr-10 py-2 text-sm text-slate-900 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all cursor-pointer">
-                                    <option v-for="emp in employees" :key="emp.id" :value="emp.id">
-                                        {{ emp.name }} ({{ emp.division }} - {{ emp.id }})
+                                    <option v-for="emp in availableEmployees" :key="emp.id" :value="emp.id">
+                                        {{ emp.name }} ({{ emp.division }} • {{ emp.nik || emp.id }})
                                     </option>
                                 </select>
                                 <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-400">
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
                                 </div>
                             </div>
+                            <div v-else class="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700">
+                                Semua karyawan sudah memiliki catatan absensi pada tanggal ini.
+                            </div>
                         </div>
 
-                        <div class="grid grid-cols-2 gap-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                             <div class="space-y-1.5">
                                 <label class="text-xs font-semibold text-slate-600">Tanggal <span class="text-rose-500">*</span></label>
                                 <input v-model="form.date" type="date" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all">
                             </div>
                             <div class="space-y-1.5">
-                                <label class="text-xs font-semibold text-slate-600">Shift Kerja <span class="text-rose-500">*</span></label>
-                                <div class="relative">
-                                    <select v-model="form.shift" class="w-full appearance-none bg-slate-50 border border-slate-200 rounded-lg pl-3.5 pr-10 py-2 text-sm text-slate-900 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all cursor-pointer">
-                                        <option value="Shift 1">Shift 1 (08.00 - 17.00)</option>
-                                        <option value="Shift 2">Shift 2 (16.00 - 00.00)</option>
-                                        <option value="Shift 3">Shift 3 (00.00 - 08.00)</option>
-                                    </select>
-                                    <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-400">
-                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="grid grid-cols-2 gap-4">
-                            <div class="space-y-1.5">
                                 <label class="text-xs font-semibold text-slate-600">Status Kehadiran <span class="text-rose-500">*</span></label>
                                 <div class="relative">
                                     <select v-model="form.status" class="w-full appearance-none bg-slate-50 border border-slate-200 rounded-lg pl-3.5 pr-10 py-2 text-sm text-slate-900 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all cursor-pointer">
-                                        <option v-for="stat in statuses" :key="stat" :value="stat">{{ stat }}</option>
+                                        <option v-for="stat in manualStatuses" :key="stat" :value="stat">{{ stat }}</option>
                                     </select>
                                     <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-400">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
                                     </div>
                                 </div>
                             </div>
-                            <div class="space-y-1.5" v-if="form.status === 'Tepat waktu' || form.status === 'Terlambat'">
-                                <label class="text-xs font-semibold text-slate-600">Jam Masuk</label>
-                                <input v-model="form.timeIn" type="text" placeholder="07:50" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all">
-                            </div>
                         </div>
 
-                        <div class="space-y-1.5" v-if="form.status !== 'Alpa'">
-                            <label class="text-xs font-semibold text-slate-600">Lampirkan Bukti Foto / Surat (Opsional)</label>
-                            <input type="file" accept="image/*" @change="handleFileUpload" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-500 file:mr-3 file:py-1 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer">
+                        <div class="space-y-1.5" v-if="form.status === 'Izin' || form.status === 'Sakit'">
+                            <label class="text-xs font-semibold text-slate-600 flex items-center justify-between">
+                                <span>Lampiran Surat (Surat Izin / Keterangan Dokter)</span>
+                                <span class="text-[10px] text-slate-400">Opsional</span>
+                            </label>
+                            <input type="file" accept="image/*,.pdf" @change="handleFileUpload" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-500 file:mr-3 file:py-1 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer">
+                            <p class="text-[11px] text-emerald-600 mt-1" v-if="form.attachmentFile">
+                                ✓ File terlampir: <span class="font-semibold">{{ form.attachmentFile.name }}</span> (Gaji dihitung penuh, tanpa potongan).
+                            </p>
+                            <p class="text-[11px] text-amber-600 mt-1" v-else>
+                                * Tanpa lampiran: Gaji hari ini tetap dihitung, namun dikenakan <strong>potongan denda Rp 50.000</strong>.
+                            </p>
+                        </div>
+
+                        <div class="p-3 bg-rose-50 border border-rose-100 rounded-lg text-xs text-rose-700 space-y-1" v-if="form.status === 'Alpa'">
+                            <p class="font-semibold">Ketentuan Alpa:</p>
+                            <p>Gaji hari itu tidak dihitung (upah hangus) dan dikenakan <strong>potongan denda Rp 100.000</strong>. Poin: 0.</p>
                         </div>
 
                         <div class="space-y-1.5">
@@ -791,7 +870,7 @@ const exportAttendanceCSV = () => {
                         </div>
                     </form>
                 </div>
-                <div class="px-6 py-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-3">
+                <div class="px-5 sm:px-6 py-3.5 sm:py-4 border-t border-slate-100 bg-slate-50/70 flex justify-end gap-3 shrink-0">
                     <button @click="showModal = false" class="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-200 bg-slate-100 rounded-lg transition-colors">Batal</button>
                     <button @click="submitRecord" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg shadow-sm transition-all active:scale-95 flex items-center gap-2">
                         Simpan Catatan
@@ -801,9 +880,9 @@ const exportAttendanceCSV = () => {
         </div>
 
         <!-- Delete Confirmation Modal -->
-        <div v-if="showDeleteModal && recordToDelete" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
-            <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden transform transition-all">
-                <div class="p-6 text-center">
+        <div v-if="showDeleteModal && recordToDelete" class="fixed inset-0 z-50 overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center min-h-full">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md my-auto max-h-[calc(100vh-2rem)] flex flex-col overflow-hidden transform transition-all">
+                <div class="p-5 sm:p-6 text-center overflow-y-auto">
                     <div class="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-4">
                         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
                     </div>

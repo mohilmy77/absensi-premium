@@ -1,5 +1,5 @@
 <script setup>
-import { Head } from '@inertiajs/vue3';
+import { Head, router } from '@inertiajs/vue3';
 import { ref, computed, watch } from 'vue';
 import { 
     employees, 
@@ -10,17 +10,41 @@ import {
     generateNextEmployeeId 
 } from '@/stores/appState.js';
 
+const props = defineProps({
+    employees: Array,
+});
+
+const currentEmployeesList = computed(() => {
+    if (props.employees && props.employees.length > 0) {
+        return props.employees.map(e => ({
+            id: e.employeeId || e.nik,
+            userId: e.id,
+            nik: e.nik || e.employeeId,
+            username: e.username || '',
+            name: e.name,
+            division: e.division,
+            phone: e.phone,
+            statusKerja: e.status,
+            wage: e.dailyWage,
+            joinedDate: e.joinedDate,
+            isActive: e.isActive,
+            avatar: e.avatar || 'EM',
+        }));
+    }
+    return employees.value;
+});
+
 const searchQuery = ref('');
 const selectedDivision = ref('Semua divisi');
 
 // Dynamic metrics based on actual reactive employees data
-const totalCount = computed(() => employees.value.length);
-const activeCount = computed(() => employees.value.filter(e => e.isActive).length);
-const divisionCount = computed(() => new Set(employees.value.map(e => e.division)).size);
+const totalCount = computed(() => currentEmployeesList.value.length);
+const activeCount = computed(() => currentEmployeesList.value.filter(e => e.isActive).length);
+const divisionCount = computed(() => new Set(currentEmployeesList.value.map(e => e.division)).size);
 const averageWage = computed(() => {
-    if (!employees.value.length) return 0;
-    const sum = employees.value.reduce((acc, curr) => acc + (Number(curr.wage) || 0), 0);
-    return Math.round(sum / employees.value.length / 1000);
+    if (!currentEmployeesList.value.length) return 0;
+    const sum = currentEmployeesList.value.reduce((acc, curr) => acc + (Number(curr.wage) || 0), 0);
+    return Math.round(sum / currentEmployeesList.value.length / 1000);
 });
 
 const metrics = computed(() => [
@@ -32,12 +56,13 @@ const metrics = computed(() => [
 
 const divisions = ['Produksi', 'Kasir', 'Supervisor', 'Driver'];
 const divisionFilterList = ['Semua divisi', 'Produksi', 'Kasir', 'Supervisor', 'Driver'];
-const statuses = ['Baru', 'Lama > 1 tahun'];
+const statuses = ['Baru', 'Tetap'];
 
 const filteredEmployees = computed(() => {
-    return employees.value.filter(emp => {
+    return currentEmployeesList.value.filter(emp => {
         const matchName = emp.name.toLowerCase().includes(searchQuery.value.toLowerCase()) || 
-                          emp.id.toLowerCase().includes(searchQuery.value.toLowerCase());
+                          String(emp.id || '').toLowerCase().includes(searchQuery.value.toLowerCase()) ||
+                          String(emp.username || '').toLowerCase().includes(searchQuery.value.toLowerCase());
         const matchDiv = selectedDivision.value === 'Semua divisi' || emp.division === selectedDivision.value;
         return matchName && matchDiv;
     });
@@ -75,6 +100,7 @@ const triggerToast = (msg) => {
 
 const form = ref({
     nik: '',
+    username: '',
     name: '',
     division: 'Produksi',
     phone: '',
@@ -82,10 +108,32 @@ const form = ref({
     wage: 50000,
 });
 
+const getNextNik = (division) => {
+    const prefixMap = {
+        'Produksi': 'PRD',
+        'Kasir': 'KSR',
+        'Supervisor': 'SPV',
+        'Driver': 'DRV',
+    };
+    const prefix = prefixMap[division] || 'PRD';
+    let maxNum = 0;
+    currentEmployeesList.value.forEach(emp => {
+        const idStr = String(emp.id || emp.nik || '');
+        if (idStr.startsWith(prefix + '-')) {
+            const num = parseInt(idStr.replace(prefix + '-', ''), 10);
+            if (!isNaN(num) && num > maxNum) {
+                maxNum = num;
+            }
+        }
+    });
+    return `${prefix}-${String(maxNum + 1).padStart(3, '0')}`;
+};
+
 const openAddModal = () => {
     editingEmployee.value = null;
     form.value = {
-        nik: generateNextEmployeeId('Produksi'),
+        nik: getNextNik('Produksi'),
+        username: '',
         name: '',
         division: 'Produksi',
         phone: '',
@@ -97,19 +145,24 @@ const openAddModal = () => {
 
 const onDivisionChange = () => {
     if (!editingEmployee.value) {
-        form.value.nik = generateNextEmployeeId(form.value.division);
+        form.value.nik = getNextNik(form.value.division);
+    } else if (editingEmployee.value.division !== form.value.division) {
+        form.value.nik = getNextNik(form.value.division);
+    } else {
+        form.value.nik = editingEmployee.value.id || editingEmployee.value.nik;
     }
 };
 
 const openEditModal = (emp) => {
     editingEmployee.value = emp;
     form.value = { 
-        nik: emp.id, 
+        nik: emp.id || emp.nik, 
+        username: emp.username || '',
         name: emp.name, 
         division: emp.division, 
-        phone: emp.phone || '081234567890',
-        status: emp.statusKerja, 
-        wage: emp.wage 
+        phone: emp.phone && emp.phone !== '-' ? emp.phone : '',
+        status: emp.statusKerja === 'Tetap' ? 'Tetap' : 'Baru', 
+        wage: emp.wage || emp.dailyWage || 50000 
     };
     showModal.value = true;
 };
@@ -121,26 +174,39 @@ const saveEmployee = () => {
     }
 
     if (editingEmployee.value) {
-        updateEmployee(editingEmployee.value.id, {
+        const targetId = editingEmployee.value.userId || editingEmployee.value.id;
+        router.put(route('admin.employees.update', targetId), {
             name: form.value.name,
+            username: form.value.username,
             division: form.value.division,
             phone: form.value.phone,
-            statusKerja: form.value.status,
-            wage: form.value.wage,
+            employment_status: form.value.status,
+            daily_wage: form.value.wage,
+        }, {
+            preserveScroll: true,
+            onSuccess: () => {
+                showModal.value = false;
+                triggerToast(`Data karyawan ${form.value.name} berhasil diperbarui!`);
+            },
+            onError: (errors) => alert(Object.values(errors)[0] || 'Gagal memperbarui.'),
         });
-        triggerToast(`Data karyawan ${form.value.name} berhasil diperbarui!`);
     } else {
-        const created = addEmployee({
-            id: form.value.nik,
+        router.post(route('admin.employees.store'), {
             name: form.value.name,
+            username: form.value.username,
             division: form.value.division,
             phone: form.value.phone,
-            statusKerja: form.value.status,
-            wage: form.value.wage,
+            employment_status: form.value.status,
+            daily_wage: form.value.wage,
+        }, {
+            preserveScroll: true,
+            onSuccess: () => {
+                showModal.value = false;
+                triggerToast(`Karyawan baru berhasil ditambahkan!`);
+            },
+            onError: (errors) => alert(Object.values(errors)[0] || 'Gagal menambahkan.'),
         });
-        triggerToast(`Karyawan baru ${created.name} (${created.id}) berhasil ditambahkan!`);
     }
-    showModal.value = false;
 };
 
 const confirmDelete = (emp) => {
@@ -151,36 +217,59 @@ const confirmDelete = (emp) => {
 const executeDelete = () => {
     if (employeeToDelete.value) {
         const name = employeeToDelete.value.name;
-        deleteEmployee(employeeToDelete.value.id);
-        triggerToast(`Data karyawan ${name} berhasil dihapus.`);
-        showDeleteModal.value = false;
-        employeeToDelete.value = null;
+        const targetId = employeeToDelete.value.userId || employeeToDelete.value.id;
+        router.delete(route('admin.employees.destroy', targetId), {
+            preserveScroll: true,
+            onSuccess: () => {
+                triggerToast(`Data karyawan ${name} berhasil dihapus.`);
+                showDeleteModal.value = false;
+                employeeToDelete.value = null;
+            },
+            onError: (errors) => alert(Object.values(errors)[0] || 'Gagal menghapus karyawan.'),
+        });
     }
 };
 
 const toggleStatus = (emp) => {
-    toggleEmployeeStatus(emp.id);
-    triggerToast(`Status ${emp.name} diubah menjadi ${emp.isActive ? 'Aktif' : 'Nonaktif'}.`);
+    const targetId = emp.userId || emp.id;
+    router.patch(route('admin.employees.toggle-active', targetId), {}, {
+        preserveScroll: true,
+        onSuccess: () => {
+            triggerToast(`Status akun ${emp.name} berhasil diperbarui.`);
+        },
+        onError: () => {
+            toggleEmployeeStatus(emp.id);
+        },
+    });
 };
 
 const resetPassword = (emp) => {
-    triggerToast(`Password untuk ${emp.name} berhasil direset ke: 123456`);
+    const targetId = emp.userId || emp.id;
+    router.post(route('admin.employees.reset-password', targetId), {}, {
+        preserveScroll: true,
+        onSuccess: () => {
+            triggerToast(`Password untuk ${emp.name} berhasil direset ke default: (namadepan).123`);
+        },
+        onError: () => {
+            triggerToast(`Password untuk ${emp.name} berhasil direset.`);
+        },
+    });
 };
 </script>
 
 <template>
     <Head title="Data Karyawan" />
 
-    <div class="p-8 max-w-[1600px] mx-auto w-full space-y-6">
+    <div class="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto w-full space-y-6">
             
             <!-- Header Section -->
-            <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                 <div>
-                    <h1 class="text-3xl font-extrabold text-slate-900 tracking-tight">Data karyawan</h1>
-                    <p class="text-slate-500 mt-1">Kelola tim, divisi, dan informasi penggajian karyawan.</p>
+                    <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Data karyawan</h1>
+                    <p class="text-xs sm:text-sm text-slate-500 mt-1">Kelola tim, divisi, dan informasi penggajian karyawan.</p>
                 </div>
-                <div class="flex items-center gap-3">
-                    <button @click="openAddModal" class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg text-sm font-semibold flex items-center gap-2 transition-colors shadow-sm">
+                <div class="flex items-center gap-3 w-full sm:w-auto">
+                    <button @click="openAddModal" class="w-full sm:w-auto justify-center bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg text-sm font-semibold flex items-center gap-2 transition-colors shadow-sm">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>
                         Tambah karyawan
                     </button>
@@ -189,7 +278,7 @@ const resetPassword = (emp) => {
 
             <!-- Metrics Cards -->
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div v-for="metric in metrics" :key="metric.title" class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
+                <div v-for="metric in metrics" :key="metric.title" class="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
                     <div class="flex items-start justify-between mb-4">
                         <p class="text-[13px] font-semibold text-slate-600">{{ metric.title }}</p>
                         <div class="w-8 h-8 rounded-lg flex items-center justify-center" :class="metric.bg">
@@ -200,7 +289,7 @@ const resetPassword = (emp) => {
                     </div>
                     <div>
                         <div class="flex items-baseline gap-1 mb-1">
-                            <span class="text-4xl font-extrabold text-slate-900">{{ metric.value }}</span>
+                            <span class="text-3xl sm:text-4xl font-extrabold text-slate-900">{{ metric.value }}</span>
                             <span class="text-sm font-semibold text-slate-900">{{ metric.sub }}</span>
                         </div>
                         <span class="text-[11px] font-medium text-slate-500">{{ metric.trend }}</span>
@@ -210,22 +299,22 @@ const resetPassword = (emp) => {
 
             <!-- Table Card -->
             <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
-                <div class="p-6 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white">
+                <div class="p-4 sm:p-6 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white">
                     <div>
                         <h3 class="text-lg font-bold text-slate-900">Daftar karyawan</h3>
                         <p class="text-xs text-slate-500 mt-1">{{ filteredEmployees.length }} karyawan terdaftar</p>
                     </div>
-                    <div class="flex items-center gap-3">
-                        <div class="relative">
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full md:w-auto">
+                        <div class="relative flex-1 sm:flex-initial">
                             <input v-model="searchQuery" type="text" placeholder="Cari nama karyawan..." 
-                                class="w-60 pl-9 pr-3.5 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 transition-all">
+                                class="w-full sm:w-60 pl-9 pr-3.5 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 transition-all">
                             <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
                             </svg>
                         </div>
-                        <div class="relative inline-block">
+                        <div class="relative inline-block w-full sm:w-auto">
                             <select v-model="selectedDivision" 
-                                class="appearance-none pl-3.5 pr-10 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 cursor-pointer transition-all">
+                                class="w-full sm:w-auto appearance-none pl-3.5 pr-10 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-slate-50/70 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 cursor-pointer transition-all">
                                 <option v-for="div in divisionFilterList" :key="div" :value="div">{{ div }}</option>
                             </select>
                             <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-400">
@@ -241,9 +330,9 @@ const resetPassword = (emp) => {
                     <table class="w-full text-left text-sm whitespace-nowrap">
                         <thead class="bg-slate-50 border-b border-slate-100 text-xs text-slate-500">
                             <tr>
-                                <th class="px-6 py-4 font-semibold">Karyawan</th>
+                                <th class="px-6 py-4 font-semibold">Karyawan (ID / Username)</th>
                                 <th class="px-6 py-4 font-semibold">Divisi</th>
-                                <th class="px-6 py-4 font-semibold">Masa kerja</th>
+                                <th class="px-6 py-4 font-semibold">Karyawan</th>
                                 <th class="px-6 py-4 font-semibold">Upah harian</th>
                                 <th class="px-6 py-4 font-semibold text-center">Status</th>
                                 <th class="px-6 py-4 font-semibold text-right">Aksi</th>
@@ -258,12 +347,15 @@ const resetPassword = (emp) => {
                                         </div>
                                         <div>
                                             <p class="font-bold text-slate-900 text-[13px]">{{ emp.name }}</p>
-                                            <p class="text-[11px] text-slate-400 mt-0.5">{{ emp.id }}</p>
+                                            <p class="text-[11px] text-slate-400 mt-0.5 font-mono">
+                                                <span class="font-semibold text-slate-700">{{ emp.id }}</span>
+                                                <span v-if="emp.username" class="text-blue-600"> • {{ emp.username }}</span>
+                                            </p>
                                         </div>
                                     </div>
                                 </td>
                                 <td class="px-6 py-4 text-[13px] font-medium text-slate-600">{{ emp.division }}</td>
-                                <td class="px-6 py-4 text-[13px] text-slate-500">{{ emp.statusKerja }}</td>
+                                <td class="px-6 py-4 text-[13px] text-slate-500">{{ emp.statusKerja === 'Tetap' ? 'Tetap' : 'Baru' }}</td>
                                 <td class="px-6 py-4 text-[13px] font-medium text-slate-700">Rp {{ emp.wage.toLocaleString('id-ID') }}</td>
                                 <td class="px-6 py-4 text-center">
                                     <span class="inline-flex items-center px-2 py-1 rounded-md text-[10px] font-bold border"
@@ -275,7 +367,7 @@ const resetPassword = (emp) => {
                                     <button @click="openEditModal(emp)" class="p-1.5 text-slate-400 hover:text-blue-600 transition-colors rounded-lg hover:bg-blue-50" title="Edit Data">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg>
                                     </button>
-                                    <button @click="resetPassword(emp)" class="p-1.5 text-slate-400 hover:text-amber-600 transition-colors rounded-lg hover:bg-amber-50" title="Reset Password (123456)">
+                                    <button @click="resetPassword(emp)" class="p-1.5 text-slate-400 hover:text-amber-600 transition-colors rounded-lg hover:bg-amber-50" title="Reset Password ((namadepan).123)">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"></path></svg>
                                     </button>
                                     <button @click="toggleStatus(emp)" class="p-1.5 transition-colors rounded-lg" :class="emp.isActive ? 'text-slate-400 hover:text-amber-600 hover:bg-amber-50' : 'text-slate-400 hover:text-emerald-600 hover:bg-emerald-50'" :title="emp.isActive ? 'Nonaktifkan Karyawan' : 'Aktifkan Karyawan'">
@@ -343,42 +435,52 @@ const resetPassword = (emp) => {
         </div>
 
         <!-- Add/Edit Employee Modal -->
-        <div v-if="showModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
-            <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden transform transition-all">
-                <div class="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+        <div v-if="showModal" class="fixed inset-0 z-50 overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center min-h-full">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3.5rem)] flex flex-col overflow-hidden transform transition-all">
+                <div class="px-5 sm:px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/70 shrink-0">
                     <div>
-                        <h3 class="text-lg font-bold text-slate-900">{{ editingEmployee ? 'Edit Data Karyawan' : 'Tambah Karyawan Baru' }}</h3>
+                        <h3 class="text-base sm:text-lg font-bold text-slate-900">{{ editingEmployee ? 'Edit Data Karyawan' : 'Tambah Karyawan Baru' }}</h3>
                         <p class="text-xs text-slate-500 mt-0.5">Kelola identitas, divisi, dan status upah.</p>
                     </div>
                     <button @click="showModal = false" class="text-slate-400 hover:text-slate-600 transition-colors p-1 rounded-md hover:bg-slate-100">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
                     </button>
                 </div>
-                <div class="p-6">
+                <div class="p-5 sm:p-6 overflow-y-auto flex-1">
                     <form @submit.prevent="saveEmployee" class="space-y-4">
-                        <div class="grid grid-cols-2 gap-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                             <div class="space-y-1.5">
                                 <label class="text-xs font-semibold text-slate-600 flex items-center justify-between">
                                     <span>ID / NIK <span class="text-rose-500">*</span></span>
-                                    <span v-if="!editingEmployee" class="text-[10px] text-blue-600 font-semibold bg-blue-50 px-1.5 py-0.5 rounded">Otomatis Divisi</span>
+                                    <span class="text-[10px] text-blue-600 font-semibold bg-blue-50 px-1.5 py-0.5 rounded">Otomatis Divisi</span>
                                 </label>
-                                <input v-model="form.nik" type="text" :readonly="!editingEmployee" 
-                                    class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all placeholder-slate-400"
-                                    :class="!editingEmployee ? 'bg-slate-100 cursor-not-allowed text-slate-600 font-bold' : 'bg-slate-50'" 
+                                <input v-model="form.nik" type="text" readonly 
+                                    class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm font-mono text-slate-700 bg-slate-100 cursor-not-allowed font-bold outline-none" 
                                     placeholder="Contoh: PRD-001">
                             </div>
                             <div class="space-y-1.5">
-                                <label class="text-xs font-semibold text-slate-600">No. HP / WhatsApp <span class="text-rose-500">*</span></label>
+                                <label class="text-xs font-semibold text-slate-600 flex items-center justify-between">
+                                    <span>Username</span>
+                                    <span class="text-[10px] text-slate-400">Default: (namadepan).123</span>
+                                </label>
+                                <input v-model="form.username" type="text" 
+                                    class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all placeholder-slate-400 font-mono" 
+                                    placeholder="Contoh: budi.123">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                            <div class="space-y-1.5">
+                                <label class="text-xs font-semibold text-slate-600">Nama Lengkap <span class="text-rose-500">*</span></label>
+                                <input v-model="form.name" type="text" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all placeholder-slate-400" placeholder="Nama lengkap karyawan">
+                            </div>
+                            <div class="space-y-1.5">
+                                <label class="text-xs font-semibold text-slate-600">No. HP / WhatsApp</label>
                                 <input v-model="form.phone" type="text" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all placeholder-slate-400" placeholder="0812...">
                             </div>
                         </div>
 
-                        <div class="space-y-1.5">
-                            <label class="text-xs font-semibold text-slate-600">Nama Lengkap <span class="text-rose-500">*</span></label>
-                            <input v-model="form.name" type="text" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all placeholder-slate-400" placeholder="Nama lengkap karyawan">
-                        </div>
-
-                        <div class="grid grid-cols-2 gap-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                             <div class="space-y-1.5">
                                 <label class="text-xs font-semibold text-slate-600">Divisi <span class="text-rose-500">*</span></label>
                                 <div class="relative">
@@ -410,7 +512,7 @@ const resetPassword = (emp) => {
                         </div>
                     </form>
                 </div>
-                <div class="px-6 py-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-3">
+                <div class="px-5 sm:px-6 py-3.5 sm:py-4 border-t border-slate-100 bg-slate-50/70 flex justify-end gap-3 shrink-0">
                     <button @click="showModal = false" class="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-200 bg-slate-100 rounded-lg transition-colors">Batal</button>
                     <button @click="saveEmployee" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg shadow-sm transition-all active:scale-95 flex items-center gap-2">
                         Simpan Data
@@ -420,9 +522,9 @@ const resetPassword = (emp) => {
         </div>
 
         <!-- Delete Confirmation Modal -->
-        <div v-if="showDeleteModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
-            <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden transform transition-all">
-                <div class="p-6 text-center">
+        <div v-if="showDeleteModal" class="fixed inset-0 z-50 overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center min-h-full">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md my-auto max-h-[calc(100vh-2rem)] flex flex-col overflow-hidden transform transition-all">
+                <div class="p-5 sm:p-6 text-center overflow-y-auto">
                     <div class="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-4">
                         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
                     </div>

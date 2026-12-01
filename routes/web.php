@@ -1,76 +1,83 @@
 <?php
 
+use App\Http\Controllers\AdminDashboardController;
+use App\Http\Controllers\AttendanceController;
+use App\Http\Controllers\EmployeeController;
+use App\Http\Controllers\EmployeeDashboardController;
+use App\Http\Controllers\GeofencingController;
+use App\Http\Controllers\ManualAttendanceController;
+use App\Http\Controllers\PayrollController;
 use App\Http\Controllers\ProfileController;
-use Illuminate\Foundation\Application;
+use App\Http\Controllers\ScheduleController;
 use Illuminate\Support\Facades\Route;
-use Inertia\Inertia;
 
 Route::get('/', function () {
+    if (auth()->check()) {
+        return auth()->user()->isAdmin()
+            ? redirect()->route('admin.dashboard')
+            : redirect()->route('employee.dashboard');
+    }
+
     return redirect()->route('login');
 });
 
 Route::get('/dashboard', function () {
-    return Inertia::render('Dashboard');
-})->middleware(['auth', 'verified'])->name('dashboard');
+    if (auth()->check()) {
+        return auth()->user()->isAdmin()
+            ? redirect()->route('admin.dashboard')
+            : redirect()->route('employee.dashboard');
+    }
 
-Route::middleware('auth')->group(function () {
-    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
-    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
-    Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+    return redirect()->route('login');
+})->middleware(['auth'])->name('dashboard');
+
+// Employee Portal Routes
+Route::middleware(['auth', 'role:karyawan'])->prefix('employee')->name('employee.')->group(function () {
+    Route::get('/', EmployeeDashboardController::class)->name('dashboard');
+
+    Route::get('/attendance', [AttendanceController::class, 'index'])->name('attendance');
+    Route::post('/attendance', [AttendanceController::class, 'store'])->name('attendance.store');
+    Route::post('/attendance/checkout', [AttendanceController::class, 'checkout'])->name('attendance.checkout');
+    Route::get('/history', [AttendanceController::class, 'history'])->name('history');
+
+    Route::get('/schedule', [ScheduleController::class, 'employeeView'])->name('schedule');
+    Route::get('/payroll', [PayrollController::class, 'employeeView'])->name('payroll');
+
+    Route::get('/password', [ProfileController::class, 'employeePassword'])->name('password');
+    Route::put('/password', [ProfileController::class, 'updatePassword'])->name('password.update');
 });
 
-Route::get('/employee', function () {
-    return Inertia::render('Employee/Dashboard');
-})->name('employee.dashboard');
+// Administrator Portal Routes
+Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->group(function () {
+    Route::get('/', AdminDashboardController::class)->name('dashboard');
 
-Route::get('/employee/attendance', function () {
-    return Inertia::render('Employee/Attendance');
-})->name('employee.attendance');
+    Route::get('/employees', [EmployeeController::class, 'index'])->name('employees');
+    Route::post('/employees', [EmployeeController::class, 'store'])->name('employees.store');
+    Route::put('/employees/{id}', [EmployeeController::class, 'update'])->name('employees.update');
+    Route::delete('/employees/{id}', [EmployeeController::class, 'destroy'])->name('employees.destroy');
+    Route::patch('/employees/{id}/toggle-active', [EmployeeController::class, 'toggleActive'])->name('employees.toggle-active');
+    Route::post('/employees/{id}/reset-password', [EmployeeController::class, 'resetPassword'])->name('employees.reset-password');
 
-Route::get('/employee/history', function () {
-    return Inertia::render('Employee/History');
-})->name('employee.history');
+    Route::get('/schedule', [ScheduleController::class, 'adminView'])->name('schedule');
+    Route::get('/schedule/export', [ScheduleController::class, 'export'])->name('schedule.export');
+    Route::post('/schedule', [ScheduleController::class, 'update'])->name('schedule.update');
 
-Route::get('/employee/schedule', function () {
-    return Inertia::render('Employee/Schedule');
-})->name('employee.schedule');
+    Route::get('/geofencing', [GeofencingController::class, 'index'])->name('geofencing');
+    Route::post('/geofencing', [GeofencingController::class, 'update'])->name('geofencing.update');
 
-Route::get('/employee/payroll', function () {
-    return Inertia::render('Employee/Payroll');
-})->name('employee.payroll');
+    Route::get('/manual-attendance', [ManualAttendanceController::class, 'index'])->name('manual');
+    Route::get('/manual-attendance/export', [ManualAttendanceController::class, 'export'])->name('manual.export');
+    Route::post('/manual-attendance', [ManualAttendanceController::class, 'store'])->name('manual.store');
+    Route::delete('/manual-attendance/{id}', [ManualAttendanceController::class, 'destroy'])->name('manual.destroy');
 
-Route::get('/employee/password', function () {
-    return Inertia::render('Employee/Password');
-})->name('employee.password');
+    Route::get('/payroll', [PayrollController::class, 'adminView'])->name('payroll');
+    Route::get('/payroll/export', [PayrollController::class, 'export'])->name('payroll.export');
+    Route::post('/payroll/adjustment', [PayrollController::class, 'addAdjustment'])->name('payroll.adjustment');
+    Route::delete('/payroll/adjustment/{recordId}/{adjId}', [PayrollController::class, 'removeAdjustment'])->name('payroll.adjustment.destroy');
 
-Route::get('/admin', function () {
-    return Inertia::render('Admin/Dashboard');
-})->name('admin.dashboard');
-
-Route::get('/admin/employees', function () {
-    return Inertia::render('Admin/Employees');
-})->name('admin.employees');
-
-Route::get('/admin/schedule', function () {
-    return Inertia::render('Admin/Schedule');
-})->name('admin.schedule');
-
-Route::get('/admin/geofencing', function () {
-    return Inertia::render('Admin/Geofencing');
-})->name('admin.geofencing');
-
-Route::get('/admin/manual-attendance', function () {
-    return Inertia::render('Admin/ManualAttendance');
-})->name('admin.manual');
-
-Route::get('/admin/payroll', function () {
-    return Inertia::render('Admin/Payroll');
-})->name('admin.payroll');
-
-Route::get('/admin/profile', function () {
-    return Inertia::render('Admin/Profile');
-})->name('admin.profile');
-
-
+    Route::get('/profile', [ProfileController::class, 'adminProfile'])->name('profile');
+    Route::put('/profile', [ProfileController::class, 'updateAdminProfile'])->name('profile.update');
+    Route::put('/password', [ProfileController::class, 'updatePassword'])->name('password.update');
+});
 
 require __DIR__.'/auth.php';
