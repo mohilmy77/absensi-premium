@@ -519,4 +519,50 @@ class PayrollExportTest extends TestCase
         $created->refresh();
         $this->assertEquals('Tetap', $created->employeeProfile->employment_status);
     }
+
+    public function test_admin_forgot_and_reset_password_flow_only_allows_admin(): void
+    {
+        \Illuminate\Support\Facades\Notification::fake();
+
+        $admin = User::where('role', 'admin')->first();
+        $employee = User::where('role', 'karyawan')->first();
+
+        $this->get(route('password.request'))->assertOk();
+
+        // Karyawan email must be rejected
+        $this->post(route('password.email'), [
+            'email' => $employee->email,
+        ])->assertSessionHasErrors('email');
+
+        \Illuminate\Support\Facades\Notification::assertNothingSent();
+
+        // Admin email receives ResetPassword notification
+        $this->post(route('password.email'), [
+            'email' => $admin->email,
+        ])->assertSessionHas('status');
+
+        $token = null;
+        \Illuminate\Support\Facades\Notification::assertSentTo(
+            $admin,
+            \Illuminate\Auth\Notifications\ResetPassword::class,
+            function ($notification) use (&$token) {
+                $token = $notification->token;
+
+                return ! empty($token);
+            }
+        );
+
+        $this->assertNotNull($token);
+        $this->get(route('password.reset', ['token' => $token, 'email' => $admin->email]))->assertOk();
+
+        $this->post(route('password.store'), [
+            'token' => $token,
+            'email' => $admin->email,
+            'password' => 'newadminpass123',
+            'password_confirmation' => 'newadminpass123',
+        ])->assertRedirect(route('login'));
+
+        $admin->refresh();
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('newadminpass123', $admin->password));
+    }
 }
