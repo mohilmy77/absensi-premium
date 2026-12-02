@@ -1,0 +1,176 @@
+{
+  "resources/js/Pages/Admin/Dashboard.vue": {
+    "file": "assets/Dashboard-3jkzfS5O.js",
+    "name": "Dashboard",
+    "src": "resources/js/Pages/Admin/Dashboard.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "resources/js/Pages/Admin/Employees.vue": {
+    "file": "assets/Employees-nStN3Ohy.js",
+    "name": "Employees",
+    "src": "resources/js/Pages/Admin/Employees.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "resources/js/Pages/Admin/Geofencing.vue": {
+    "file": "assets/Geofencing-DE25dVrF.js",
+    "name": "Geofencing",
+    "src": "resources/js/Pages/Admin/Geofencing.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "resources/js/Pages/Admin/ManualAttendance.vue": {
+    "file": "assets/ManualAttendance-B5PcMogi.js",
+    "name": "ManualAttendance",
+    "src": "resources/js/Pages/Admin/ManualAttendance.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "resources/js/Pages/Admin/Payroll.vue": {
+    "file": "assets/Payroll-CfH041hR.js",
+    "name": "Payroll",
+    "src": "resources/js/Pages/Admin/Payroll.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js"
+    ],
+    "css": [
+      "assets/Payroll-CWgXU0Kk.css"
+    ]
+  },
+  "resources/js/Pages/Admin/Profile.vue": {
+    "file": "assets/Profile-B6E48H1g.js",
+    "name": "Profile",
+    "src": "resources/js/Pages/Admin/Profile.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "resources/js/Pages/Admin/Schedule.vue": {
+    "file": "assets/Schedule-DnzANVpb.js",
+    "name": "Schedule",
+    "src": "resources/js/Pages/Admin/Schedule.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "resources/js/Pages/Auth/ForgotPassword.vue": {
+    "file": "assets/ForgotPassword-CJ051V1M.js",
+    "name": "ForgotPassword",
+    "src": "resources/js/Pages/Auth/ForgotPassword.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "resources/js/Pages/Auth/Login.vue": {
+    "file": "assets/Login-DyLbD3FI.js",
+    "name": "Login",
+    "src": "resources/js/Pages/Auth/Login.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "resources/js/Pages/Auth/ResetPassword.vue": {
+    "file": "assets/ResetPassword-BR9J3SfP.js",
+    "name": "ResetPassword",
+    "src": "resources/js/Pages/Auth/ResetPassword.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "resources/js/Pages/Employee/Attendance.vue": {
+    "file": "assets/Attendance-BFd7mAj4.js",
+    "name": "Attendance",
+    "src": "resources/js/Pages/Employee/Attendance.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "resources/js/Pages/Employee/Dashboard.vue": {
+    "file": "assets/Dashboard-CS8yXkPM.js",
+    "name": "Dashboard",
+    "src": "resources/js/Pages/Employee/Dashboard.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "resources/js/Pages/Employee/History.vue": {
+    "file": "assets/History-BNFyWCmz.js",
+    "name": "History",
+    "src": "resources/js/Pages/Employee/History.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "resources/js/Pages/Employee/Password.vue": {
+    "file": "assets/Password-BNFHx_k2.js",
+    "name": "Password",
+    "src": "resources/js/Pages/Employee/Password.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "resources/js/Pages/Employee/Payroll.vue": {
+    "file": "assets/Payroll-Mbx2Whu3.js",
+    "name": "Payroll",
+    "src": "resources/js/Pages/Employee/Payroll.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "resources/js/Pages/Employee/Schedule.vue": {
+    "file": "assets/Schedule-BzDGa6WL.js",
+    "name": "Schedule",
+    "src": "resources/js/Pages/Employee/Schedule.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "resources/js/app.js": {
+    "file": "assets/app-6_3MCFwJ.js",
+    "name": "app",
+    "src": "resources/js/app.js",
+    "isEntry": true,
+    "dynamicImports": [
+      "resources/js/Pages/Admin/Dashboard.vue",
+      "resources/js/Pages/Admin/Employees.vue",
+      "resources/js/Pages/Admin/Geofencing.vue",
+      "resources/js/Pages/Admin/ManualAttendance.vue",
+      "resources/js/Pages/Admin/Payroll.vue",
+      "resources/js/Pages/Admin/Profile.vue",
+      "resources/js/Pages/Admin/Schedule.vue",
+      "resources/js/Pages/Auth/ForgotPassword.vue",
+      "resources/js/Pages/Auth/Login.vue",
+      "resources/js/Pages/Auth/ResetPassword.vue",
+      "resources/js/Pages/Employee/Attendance.vue",
+      "resources/js/Pages/Employee/Dashboard.vue",
+      "resources/js/Pages/Employee/History.vue",
+      "resources/js/Pages/Employee/Password.vue",
+      "resources/js/Pages/Employee/Payroll.vue",
+      "resources/js/Pages/Employee/Schedule.vue"
+    ],
+    "css": [
+      "assets/app-DITmkUDE.css"
+    ]
+  }
+}
