@@ -238,7 +238,9 @@ const employees = computed(() => {
             absentPotongan: rec.absentPotongan ?? ((rec.daysAbsent ?? 0) * (rec.dailyWage ?? 50000)),
             jumlahGaji: rec.jumlahGaji,
             jumlahPotongan: rec.jumlahPotongan,
-            totalGajiDiterima: rec.totalGajiDiterima,
+            totalGajiDiterima: isActive
+                ? Number(rec.totalGajiDiterima ?? Math.max(0, (isCurrentPeriod.value ? grossSalary : (rec.monthlyBaseSalary ?? ((rec.dailyWage ?? 50000) * lastDayOfActiveMonth.value))) + tunjangan + reward - (rec.absentPotongan ?? ((rec.daysAbsent ?? 0) * (rec.dailyWage ?? 50000))) - kasbon - deduction))
+                : 0,
             total,
             status: rec.status ?? 'Draft',
             deductionsDetail,
@@ -297,6 +299,10 @@ const totalTunjanganRecap = computed(() => {
 
 const totalKasbonRecap = computed(() => {
     return employees.value.filter(e => e.isActive).reduce((acc, curr) => acc + (Number(curr.kasbon) || 0), 0);
+});
+
+const totalDiterimaRecap = computed(() => {
+    return employees.value.filter(e => e.isActive).reduce((acc, curr) => acc + (Number(curr.totalGajiDiterima) || 0), 0);
 });
 
 const activeReceiversCount = computed(() => {
@@ -482,7 +488,7 @@ const exportSlipsExcel = () => {
                         <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path>
                         </svg>
-                        Cetak rekap
+                        Preview rekap
                     </button>
                     <button @click="exportSlipsExcel" class="flex-1 sm:flex-initial justify-center bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-colors shadow-sm">
                         <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -656,6 +662,7 @@ const exportSlipsExcel = () => {
                             <tr>
                                 <th class="px-6 py-4">Karyawan (ID / Username)</th>
                                 <th class="px-6 py-4">Hari dibayar</th>
+                                <th class="px-6 py-4">Absen</th>
                                 <th class="px-6 py-4">Gaji berjalan</th>
                                 <th class="px-6 py-4">Tunjangan</th>
                                 <th class="px-6 py-4">Reward</th>
@@ -695,6 +702,11 @@ const exportSlipsExcel = () => {
                                     {{ emp.isActive ? `${emp.daysPaid} hari` : '0 hari (Nonaktif)' }}
                                 </td>
 
+                                <!-- Absen -->
+                                <td class="px-6 py-4 font-medium" :class="!emp.isActive ? 'text-slate-400 italic' : (emp.daysAbsent > 0 ? 'text-rose-600 font-semibold' : 'text-slate-600')">
+                                    {{ emp.isActive ? `${emp.daysAbsent} hari` : '0 hari' }}
+                                </td>
+
                                 <!-- Gaji Berjalan -->
                                 <td class="px-6 py-4 font-semibold" :class="emp.isActive ? 'text-slate-700' : 'text-slate-400'">
                                     {{ emp.isActive ? formatCurrency(emp.grossSalary) : 'Rp 0' }}
@@ -726,7 +738,7 @@ const exportSlipsExcel = () => {
 
                                 <!-- Total Diterima -->
                                 <td class="px-6 py-4 font-bold text-sm" :class="emp.isActive ? 'text-slate-900' : 'text-slate-400 italic'">
-                                    {{ emp.isActive ? formatCurrency(emp.total) : 'Rp 0 (Ditangguhkan)' }}
+                                    {{ emp.isActive ? formatCurrency(emp.totalGajiDiterima) : 'Rp 0 (Ditangguhkan)' }}
                                 </td>
 
                                 <!-- Total Poin -->
@@ -758,7 +770,7 @@ const exportSlipsExcel = () => {
                             </tr>
 
                             <tr v-if="filteredEmployees.length === 0">
-                                <td colspan="10" class="px-6 py-12 text-center text-slate-400">
+                                <td colspan="11" class="px-6 py-12 text-center text-slate-400">
                                     Tidak ada data karyawan yang sesuai dengan kriteria pencarian.
                                 </td>
                             </tr>
@@ -974,9 +986,9 @@ const exportSlipsExcel = () => {
         </div>
 
         <!-- MODAL PREVIEW CETAK REKAP LENGKAP -->
-        <div v-if="showPrintRecapModal" class="fixed inset-0 z-50 overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center min-h-full">
-            <div class="bg-white rounded-2xl max-w-4xl w-full p-5 sm:p-6 shadow-2xl border border-slate-100 my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3.5rem)] flex flex-col overflow-hidden">
-                <div class="flex items-center justify-between border-b border-slate-100 pb-4 mb-4 shrink-0">
+        <div v-if="showPrintRecapModal" class="fixed inset-0 z-50 overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center min-h-full print:static print:bg-white print:p-0 print:block">
+            <div class="bg-white rounded-2xl max-w-5xl w-full p-5 sm:p-6 shadow-2xl border border-slate-100 my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3.5rem)] flex flex-col overflow-hidden print:max-w-none print:max-h-none print:shadow-none print:border-0 print:p-0 print:overflow-visible">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-4 mb-4 shrink-0 print:hidden">
                     <div>
                         <h3 class="text-base sm:text-lg font-bold text-slate-900">Preview Rekapitulasi Gaji Karyawan</h3>
                         <p class="text-xs text-slate-500">Premium Es Kristal • Periode {{ periodDateRange }}</p>
@@ -986,55 +998,65 @@ const exportSlipsExcel = () => {
                     </button>
                 </div>
 
-                <div class="overflow-y-auto flex-1 mb-4 border border-slate-100 rounded-xl">
+                <div id="printable-recap-card" class="overflow-y-auto flex-1 mb-4 border border-slate-100 rounded-xl print:overflow-visible print:border-0 print:mb-0">
+                    <!-- Print-only header -->
+                    <div class="hidden print:block mb-4 pb-2 border-b border-slate-300">
+                        <h2 class="text-base font-extrabold text-slate-900 uppercase">REKAPITULASI DAFTAR GAJI KARYAWAN</h2>
+                        <p class="text-xs font-semibold text-slate-700">PREMIUM ES KRISTAL GORONTALO • Periode {{ periodDateRange }}</p>
+                    </div>
                     <table class="w-full text-left text-xs">
                         <thead class="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
                             <tr>
                                 <th class="p-3">No</th>
                                 <th class="p-3">Nama Karyawan</th>
                                 <th class="p-3">Divisi</th>
-                                <th class="p-3 text-right">Gaji Pokok</th>
-                                <th class="p-3 text-right">Tunjangan</th>
                                 <th class="p-3 text-center">Hari Kerja</th>
                                 <th class="p-3 text-center">Absen</th>
+                                <th class="p-3 text-right">Gaji Berjalan</th>
+                                <th class="p-3 text-right">Tunjangan</th>
+                                <th class="p-3 text-right">Reward</th>
                                 <th class="p-3 text-right">Kasbon</th>
                                 <th class="p-3 text-right">Potongan</th>
-                                <th class="p-3 text-right">Sisa Gaji</th>
+                                <th class="p-3 text-right">Total Diterima</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100">
-                            <tr v-for="(emp, idx) in employees" :key="emp.id" class="text-slate-700">
+                            <tr v-for="(emp, idx) in employees" :key="emp.id" class="text-slate-700" :class="!emp.isActive ? 'bg-slate-50/50 text-slate-400' : ''">
                                 <td class="p-3 font-mono">{{ idx + 1 }}</td>
-                                <td class="p-3 font-bold text-slate-900">{{ emp.name }}</td>
+                                <td class="p-3 font-bold" :class="emp.isActive ? 'text-slate-900' : 'text-slate-500'">
+                                    {{ emp.name }}
+                                    <span v-if="!emp.isActive" class="ml-1 text-[10px] font-semibold text-slate-400">(Nonaktif)</span>
+                                </td>
                                 <td class="p-3">{{ emp.division }}</td>
-                                <td class="p-3 text-right font-medium">{{ formatCurrency(emp.monthlyBaseSalary) }}</td>
-                                <td class="p-3 text-right text-emerald-700 font-medium">{{ formatCurrency(emp.isActive ? emp.tunjangan : 0) }}</td>
-                                <td class="p-3 text-center">{{ emp.daysPaid }} Hari</td>
-                                <td class="p-3 text-center">{{ emp.daysAbsent }} Hari</td>
-                                <td class="p-3 text-right" :class="emp.isActive && emp.kasbon > 0 ? 'text-rose-600 font-medium' : 'text-slate-500'">
+                                <td class="p-3 text-center">{{ emp.isActive ? emp.daysPaid : 0 }} Hari</td>
+                                <td class="p-3 text-center">{{ emp.isActive ? emp.daysAbsent : 0 }} Hari</td>
+                                <td class="p-3 text-right font-medium">{{ formatCurrency(emp.isActive ? emp.grossSalary : 0) }}</td>
+                                <td class="p-3 text-right font-medium" :class="emp.isActive && emp.tunjangan > 0 ? 'text-emerald-700' : ''">{{ formatCurrency(emp.isActive ? emp.tunjangan : 0) }}</td>
+                                <td class="p-3 text-right font-medium">{{ formatCurrency(emp.isActive ? emp.reward : 0) }}</td>
+                                <td class="p-3 text-right" :class="emp.isActive && emp.kasbon > 0 ? 'text-amber-600 font-medium' : 'text-slate-500'">
                                     {{ emp.isActive && emp.kasbon > 0 ? '- ' + formatCurrency(emp.kasbon) : 'Rp 0' }}
                                 </td>
                                 <td class="p-3 text-right" :class="emp.isActive && emp.deduction > 0 ? 'text-rose-600 font-medium' : 'text-slate-500'">
                                     {{ emp.isActive && emp.deduction > 0 ? '- ' + formatCurrency(emp.deduction) : 'Rp 0' }}
                                 </td>
-                                <td class="p-3 text-right font-bold text-slate-900">{{ formatCurrency(emp.total) }}</td>
+                                <td class="p-3 text-right font-bold" :class="emp.isActive ? 'text-slate-900' : 'text-slate-400'">{{ formatCurrency(emp.isActive ? emp.totalGajiDiterima : 0) }}</td>
                             </tr>
                         </tbody>
                         <tfoot class="bg-slate-50/80 font-bold border-t border-slate-200 text-slate-900">
                             <tr>
-                                <td colspan="3" class="p-3 text-right">Grand Total:</td>
-                                <td class="p-3 text-right">{{ formatCurrency(totalGajiPokokRecap) }}</td>
+                                <td colspan="5" class="p-3 text-right">Grand Total (Karyawan Aktif):</td>
+                                <td class="p-3 text-right">{{ formatCurrency(totalBasePay) }}</td>
                                 <td class="p-3 text-right text-emerald-700">{{ formatCurrency(totalTunjanganRecap) }}</td>
-                                <td colspan="2" class="p-3"></td>
-                                <td class="p-3 text-right text-rose-600">{{ totalKasbonRecap > 0 ? '- ' + formatCurrency(totalKasbonRecap) : 'Rp 0' }}</td>
+                                <td class="p-3 text-right">{{ formatCurrency(totalReward) }}</td>
+                                <td class="p-3 text-right text-amber-600">{{ totalKasbonRecap > 0 ? '- ' + formatCurrency(totalKasbonRecap) : 'Rp 0' }}</td>
                                 <td class="p-3 text-right text-rose-600 font-bold">{{ totalDeductions > 0 ? '- ' + formatCurrency(totalDeductions) : 'Rp 0' }}</td>
-                                <td class="p-3 text-right text-blue-600 font-extrabold">{{ formatCurrency(totalGross) }}</td>
+                                <td class="p-3 text-right text-blue-600 font-extrabold">{{ formatCurrency(totalDiterimaRecap) }}</td>
                             </tr>
                         </tfoot>
                     </table>
                 </div>
 
-                <div class="flex items-center justify-end gap-3 pt-3 border-t border-slate-100 shrink-0">
+                <div class="flex items-center justify-end gap-3 pt-3 border-t border-slate-100 shrink-0 print:hidden">
                     <button @click="showPrintRecapModal = false" class="px-4 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors">
                         Tutup
                     </button>
@@ -1120,7 +1142,9 @@ const exportSlipsExcel = () => {
         visibility: hidden;
     }
     #printable-slip-card,
-    #printable-slip-card * {
+    #printable-slip-card *,
+    #printable-recap-card,
+    #printable-recap-card * {
         visibility: visible;
     }
     #printable-slip-card {
@@ -1133,6 +1157,16 @@ const exportSlipsExcel = () => {
         margin: 0 auto;
         padding: 0;
         box-shadow: none !important;
+        border: none !important;
+    }
+    #printable-recap-card {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 100%;
+        padding: 16px;
+        background: #ffffff;
+        overflow: visible !important;
         border: none !important;
     }
 }

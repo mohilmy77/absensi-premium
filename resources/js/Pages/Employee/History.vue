@@ -250,6 +250,7 @@ watch(searchQuery, () => {
                             <th class="px-6 py-4">Status Kehadiran</th>
                             <th class="px-6 py-4 text-center">Bukti Foto</th>
                             <th class="px-6 py-4 text-right">Perolehan Poin</th>
+                            <th class="px-6 py-4">Keterangan</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
@@ -301,9 +302,14 @@ watch(searchQuery, () => {
                                     {{ rec.points !== null && rec.points !== undefined ? (Number(rec.points) > 0 ? `+${rec.points}` : rec.points) : '-' }}
                                 </span>
                             </td>
+                            <td class="px-6 py-4">
+                                <span v-if="Number(rec.penalty) > 0" class="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200/80">
+                                    Potongan Rp {{ Number(rec.penalty).toLocaleString('id-ID') }}
+                                </span>
+                            </td>
                         </tr>
                         <tr v-if="paginatedRecords.length === 0">
-                            <td colspan="7" class="px-6 py-12 text-center text-slate-400">
+                            <td colspan="8" class="px-6 py-12 text-center text-slate-400">
                                 Tidak ada catatan riwayat absensi yang cocok dengan kriteria filter.
                             </td>
                         </tr>

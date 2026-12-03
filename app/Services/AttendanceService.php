@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use Carbon\Carbon;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -212,5 +214,149 @@ class AttendanceService
         Storage::disk('public')->put($filePath, $imageData);
 
         return $filePath;
+    }
+
+    /**
+     * Store uploaded attachment (Izin/Sakit letter), compressing images via GD when possible.
+     */
+    public function storeCompressedAttachment(UploadedFile $file, int $userId, int $maxDim = 1024, int $quality = 75): string
+    {
+        $now = Carbon::now();
+        $year = $now->format('Y');
+        $month = $now->format('m');
+        $folder = "attendance_photos/{$year}/{$month}";
+
+        $ext = strtolower($file->getClientOriginalExtension());
+        $mime = strtolower((string) $file->getMimeType());
+        if ($ext === 'pdf' || str_contains($mime, 'pdf')) {
+            return $file->store($folder, 'public');
+        }
+
+        $compressed = $this->compressImageBinary($file->getRealPath(), $mime, $maxDim, $quality);
+        if ($compressed === null) {
+            return $file->store($folder, 'public');
+        }
+
+        $fileName = sprintf('user_%d_att_%s_%s.jpg', $userId, $now->format('Ymd_His'), Str::random(6));
+        $filePath = "{$folder}/{$fileName}";
+
+        Storage::disk('public')->put($filePath, $compressed);
+
+        return $filePath;
+    }
+
+    /**
+     * Resize and JPEG-compress an image binary using GD while preserving aspect ratio.
+     */
+    protected function compressImageBinary(string|false $realPath, string $mime, int $maxDim, int $quality): ?string
+    {
+        if (! $realPath || ! function_exists('imagecreatefromstring') || ! function_exists('imagejpeg')) {
+            return null;
+        }
+
+        $raw = @file_get_contents($realPath);
+        if ($raw === false) {
+            return null;
+        }
+
+        $src = @imagecreatefromstring($raw);
+        if (! $src) {
+            return null;
+        }
+
+        // Fix mobile JPEG orientation if EXIF is available
+        if (str_contains($mime, 'jpeg') && function_exists('exif_read_data')) {
+            $exif = @exif_read_data($realPath);
+            $orientation = $exif['Orientation'] ?? null;
+            $rotated = match ($orientation) {
+                3 => imagerotate($src, 180, 0),
+                6 => imagerotate($src, -90, 0),
+                8 => imagerotate($src, 90, 0),
+                default => false,
+            };
+            if ($rotated) {
+                imagedestroy($src);
+                $src = $rotated;
+            }
+        }
+
+        $width = imagesx($src);
+        $height = imagesy($src);
+        $targetWidth = $width;
+        $targetHeight = $height;
+
+        if ($width > $maxDim || $height > $maxDim) {
+            if ($width >= $height) {
+                $targetWidth = $maxDim;
+                $targetHeight = (int) round($height * ($maxDim / $width));
+            } else {
+                $targetHeight = $maxDim;
+                $targetWidth = (int) round($width * ($maxDim / $height));
+            }
+        }
+
+        $dst = imagecreatetruecolor($targetWidth, $targetHeight);
+        // Fill white background so transparent PNGs convert cleanly to JPEG
+        $white = imagecolorallocate($dst, 255, 255, 255);
+        imagefill($dst, 0, 0, $white);
+        imagecopyresampled($dst, $src, 0, 0, 0, 0, $targetWidth, $targetHeight, $width, $height);
+
+        ob_start();
+        $ok = imagejpeg($dst, null, $quality);
+        $binary = ob_get_clean();
+
+        imagedestroy($src);
+        imagedestroy($dst);
+
+        return ($ok && $binary !== false) ? $binary : null;
+    }
+
+    /**
+     * Determine whether an attendance record counts as a paid working day.
+     * Izin is only paid when an attachment (photo_in) is provided.
+     */
+    public function isPaidAttendanceDay(object $attendance): bool
+    {
+        if ($attendance->time_in !== null) {
+            return true;
+        }
+
+        $status = (string) ($attendance->status ?? '');
+        if ($status === 'Sakit' || $status === 'Cuti' || str_contains($status, 'Sakit')) {
+            return true;
+        }
+
+        if ($status === 'Izin' || str_contains($status, 'Izin')) {
+            return ! empty($attendance->photo_in);
+        }
+
+        return false;
+    }
+
+    /**
+     * Count paid working days in an attendance collection.
+     */
+    public function countPaidDays(Collection $attendances): int
+    {
+        return $attendances->filter(fn ($a) => $this->isPaidAttendanceDay($a))->count();
+    }
+
+    /**
+     * Count unexcused absent days (Alpa, or Izin/Sakit without attachment).
+     */
+    public function countAbsentDays(Collection $attendances): int
+    {
+        return $attendances->filter(function ($a) {
+            $status = (string) ($a->status ?? '');
+            if ($status === 'Alpa') {
+                return true;
+            }
+
+            $isIzinOrSakit = in_array($status, ['Izin', 'Sakit'])
+                || str_contains($status, 'Izin')
+                || str_contains($status, 'Sakit');
+
+            return $isIzinOrSakit && empty($a->photo_in);
+        })->count();
     }
 }

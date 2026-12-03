@@ -40,7 +40,8 @@ class FactorySetting extends Model
         'late_tier3_points',
         'late_penalty_points',
         'alpa_penalty_amount',
-        'izin_sakit_no_attachment_penalty',
+        'izin_no_attachment_penalty',
+        'sakit_no_attachment_penalty',
         'izin_sakit_with_attachment_penalty',
     ];
 
@@ -70,7 +71,8 @@ class FactorySetting extends Model
             'late_tier3_points' => 'integer',
             'late_penalty_points' => 'integer',
             'alpa_penalty_amount' => 'decimal:2',
-            'izin_sakit_no_attachment_penalty' => 'decimal:2',
+            'izin_no_attachment_penalty' => 'decimal:2',
+            'sakit_no_attachment_penalty' => 'decimal:2',
             'izin_sakit_with_attachment_penalty' => 'decimal:2',
         ];
     }
@@ -106,7 +108,8 @@ class FactorySetting extends Model
             'late_tier3_points' => 0,
             'late_penalty_points' => 0,
             'alpa_penalty_amount' => 100000.00,
-            'izin_sakit_no_attachment_penalty' => 50000.00,
+            'izin_no_attachment_penalty' => 50000.00,
+            'sakit_no_attachment_penalty' => 50000.00,
             'izin_sakit_with_attachment_penalty' => 0.00,
         ]);
 
@@ -133,7 +136,8 @@ class FactorySetting extends Model
         if (is_null($factory->late_tier3_points)) { $factory->late_tier3_points = 0; $updated = true; }
         if (is_null($factory->late_penalty_points)) { $factory->late_penalty_points = 0; $updated = true; }
         if (is_null($factory->alpa_penalty_amount)) { $factory->alpa_penalty_amount = 100000.00; $updated = true; }
-        if (is_null($factory->izin_sakit_no_attachment_penalty)) { $factory->izin_sakit_no_attachment_penalty = 50000.00; $updated = true; }
+        if (is_null($factory->izin_no_attachment_penalty)) { $factory->izin_no_attachment_penalty = 50000.00; $updated = true; }
+        if (is_null($factory->sakit_no_attachment_penalty)) { $factory->sakit_no_attachment_penalty = 50000.00; $updated = true; }
         if (is_null($factory->izin_sakit_with_attachment_penalty)) { $factory->izin_sakit_with_attachment_penalty = 0.00; $updated = true; }
 
         if ($updated) {

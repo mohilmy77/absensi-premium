@@ -319,7 +319,8 @@ class PayrollExportTest extends TestCase
         $factory = \App\Models\FactorySetting::current();
         $factory->update([
             'alpa_penalty_amount' => 125000,
-            'izin_sakit_no_attachment_penalty' => 75000,
+            'izin_no_attachment_penalty' => 75000,
+            'sakit_no_attachment_penalty' => 30000,
             'izin_sakit_with_attachment_penalty' => 15000,
         ]);
 
@@ -348,6 +349,97 @@ class PayrollExportTest extends TestCase
         $attIzin = Attendance::where('user_id', $employee->id)->whereDate('date', $testDate2)->first();
         $this->assertNotNull($attIzin);
         $this->assertEquals(75000.0, (float) $attIzin->penalty_amount);
+
+        $testDate3 = '2026-12-30';
+        Attendance::where('user_id', $employee->id)->whereDate('date', $testDate3)->delete();
+
+        $this->actingAs($admin)->post(route('admin.manual.store'), [
+            'user_id' => $employee->id,
+            'status' => 'Sakit',
+            'date' => $testDate3,
+        ])->assertRedirect();
+
+        $attSakit = Attendance::where('user_id', $employee->id)->whereDate('date', $testDate3)->first();
+        $this->assertNotNull($attSakit);
+        $this->assertEquals(30000.0, (float) $attSakit->penalty_amount);
+
+        // Verify Payroll reflects the distinct Izin vs Sakit penalty amounts in absentPotongan
+        $payrollResp = $this->actingAs($admin)->get(route('admin.payroll', [
+            'month' => 12,
+            'year' => 2026,
+        ]));
+        $payrollResp->assertOk();
+        $empPayroll = collect($payrollResp->viewData('page')['props']['records'])->firstWhere('id', $employee->id);
+        $this->assertNotNull($empPayroll);
+        $this->assertGreaterThanOrEqual(125000 + 75000 + 30000, $empPayroll['absentPotongan']);
+    }
+
+    public function test_izin_with_and_without_attachment_payroll_rules(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+
+        $admin = User::where('role', 'admin')->firstOrFail();
+        $emp = User::factory()->create(['nik' => 'TST-IZN-01', 'role' => 'karyawan', 'is_active' => true]);
+        \App\Models\EmployeeProfile::create([
+            'user_id' => $emp->id,
+            'employee_id' => $emp->nik,
+            'division' => 'Produksi',
+            'daily_wage' => 60000,
+            'basic_salary' => 1800000,
+        ]);
+
+        $factory = \App\Models\FactorySetting::current();
+        $factory->update([
+            'izin_no_attachment_penalty' => 45000,
+            'izin_sakit_with_attachment_penalty' => 15000,
+        ]);
+
+        $now = \Carbon\Carbon::now('Asia/Makassar');
+        $d1 = $now->copy()->startOfMonth()->toDateString();
+        $d2 = $now->copy()->startOfMonth()->addDay()->toDateString();
+
+        // 1. Izin WITHOUT attachment -> salary NOT counted, penalty = 45000
+        $this->actingAs($admin)->post(route('admin.manual.store'), [
+            'user_id' => $emp->id,
+            'status' => 'Izin',
+            'date' => $d1,
+        ])->assertRedirect();
+
+        $attNoAttach = Attendance::where('user_id', $emp->id)->whereDate('date', $d1)->firstOrFail();
+        $this->assertEquals(45000.0, (float) $attNoAttach->penalty_amount);
+
+        // 2. Izin WITH attachment -> salary IS counted (60000), penalty = 0
+        $img = imagecreatetruecolor(100, 100);
+        $tmpPath = tempnam(sys_get_temp_dir(), 'izin_att_').'.png';
+        imagepng($img, $tmpPath);
+        imagedestroy($img);
+        $file = new \Illuminate\Http\UploadedFile($tmpPath, 'izin.png', 'image/png', null, true);
+
+        $this->actingAs($admin)->post(route('admin.manual.store'), [
+            'user_id' => $emp->id,
+            'status' => 'Izin',
+            'date' => $d2,
+            'attachment' => $file,
+        ])->assertRedirect();
+        @unlink($tmpPath);
+
+        $attWithAttach = Attendance::where('user_id', $emp->id)->whereDate('date', $d2)->firstOrFail();
+        $this->assertEquals(0.0, (float) $attWithAttach->penalty_amount);
+        $this->assertNotNull($attWithAttach->photo_in);
+
+        // Verify Payroll & Slip Gaji rules
+        $payrollResp = $this->actingAs($admin)->get(route('admin.payroll', [
+            'month' => $now->month,
+            'year' => $now->year,
+        ]));
+        $payrollResp->assertOk();
+        $empRec = collect($payrollResp->viewData('page')['props']['records'])->firstWhere('id', $emp->id);
+        $this->assertNotNull($empRec);
+        $this->assertEquals(1, $empRec['daysPresent']); // Only d2 (with attachment) counts as paid
+        $this->assertEquals(1, $empRec['daysAbsent']); // Only d1 (without attachment) counts as absent
+        $this->assertEquals(60000.0, (float) $empRec['basePay']);
+        $this->assertEquals(45000.0, (float) $empRec['absentPotongan']);
+        $this->assertEquals(15000.0, (float) $empRec['totalGajiDiterima']); // 60000 - 45000
     }
 
     public function test_admin_dashboard_shift_operations_counts_default_shift1_and_attendances(): void

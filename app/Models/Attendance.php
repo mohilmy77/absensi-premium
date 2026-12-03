@@ -76,12 +76,31 @@ class Attendance extends Model
     }
 
     /**
+     * Resolve a stored relative photo path (or legacy /storage/ prefixed path) to a public URL.
+     */
+    protected function resolvePhotoUrl(?string $path): ?string
+    {
+        if (! $path) {
+            return null;
+        }
+
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+            return $path;
+        }
+
+        // Normalize legacy paths accidentally saved with a leading '/storage/' prefix
+        $normalized = ltrim((string) preg_replace('#^/?storage/#', '', $path), '/');
+
+        return Storage::url($normalized);
+    }
+
+    /**
      * Accessor for public URL of photo_in.
      */
     protected function photoInUrl(): Attribute
     {
         return Attribute::make(
-            get: fn () => $this->photo_in ? Storage::url($this->photo_in) : null
+            get: fn () => $this->resolvePhotoUrl($this->photo_in)
         );
     }
 
@@ -91,7 +110,7 @@ class Attendance extends Model
     protected function photoOutUrl(): Attribute
     {
         return Attribute::make(
-            get: fn () => $this->photo_out ? Storage::url($this->photo_out) : null
+            get: fn () => $this->resolvePhotoUrl($this->photo_out)
         );
     }
 }

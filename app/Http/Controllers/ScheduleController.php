@@ -8,6 +8,7 @@ use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -221,6 +222,22 @@ class ScheduleController extends Controller
     }
 
     /**
+     * Resolve shift start and end timestamps from factory settings.
+     *
+     * @return array{0: string|null, 1: string|null}
+     */
+    protected function resolveShiftTimes(FactorySetting $factory, string $shiftName): array
+    {
+        if ($shiftName === 'Libur') {
+            return [null, null];
+        }
+
+        $times = $factory->getShiftTimes($shiftName);
+
+        return [$times['start'].':00', $times['end'].':00'];
+    }
+
+    /**
      * Update shift schedule assignment.
      */
     public function update(Request $request): RedirectResponse
@@ -231,17 +248,9 @@ class ScheduleController extends Controller
             'shift_name' => ['required', 'string', 'in:Shift 1,Shift 2,Shift 3,Libur'],
         ]);
 
-        $factory = \App\Models\FactorySetting::current();
+        $factory = FactorySetting::current();
         $shiftName = $request->input('shift_name');
-
-        if ($shiftName === 'Libur') {
-            $startTime = null;
-            $endTime = null;
-        } else {
-            $times = $factory->getShiftTimes($shiftName);
-            $startTime = $times['start'].':00';
-            $endTime = $times['end'].':00';
-        }
+        [$startTime, $endTime] = $this->resolveShiftTimes($factory, $shiftName);
 
         ShiftSchedule::updateOrCreate(
             [
@@ -256,5 +265,93 @@ class ScheduleController extends Controller
         );
 
         return back()->with('success', 'Jadwal shift berhasil diperbarui.');
+    }
+
+    /**
+     * Assign a single shift across all 7 days of the selected week for one employee.
+     */
+    public function bulkAssignEmployee(Request $request): RedirectResponse
+    {
+        $request->validate([
+            'user_id' => ['required', 'exists:users,id'],
+            'week_start' => ['required', 'date'],
+            'shift_name' => ['required', 'string', 'in:Shift 1,Shift 2,Shift 3,Libur'],
+        ]);
+
+        $user = User::findOrFail($request->input('user_id'));
+        $weekStart = Carbon::parse($request->input('week_start'));
+        $shiftName = $request->input('shift_name');
+        $factory = FactorySetting::current();
+        [$startTime, $endTime] = $this->resolveShiftTimes($factory, $shiftName);
+
+        DB::transaction(function () use ($user, $weekStart, $shiftName, $startTime, $endTime) {
+            for ($i = 0; $i < 7; $i++) {
+                $dateStr = $weekStart->copy()->addDays($i)->toDateString();
+                ShiftSchedule::updateOrCreate(
+                    [
+                        'user_id' => $user->id,
+                        'date' => $dateStr,
+                    ],
+                    [
+                        'shift_name' => $shiftName,
+                        'start_time' => $startTime,
+                        'end_time' => $endTime,
+                    ]
+                );
+            }
+        });
+
+        return back()->with('success', "Jadwal {$user->name} selama seminggu berhasil diatur ke {$shiftName}.");
+    }
+
+    /**
+     * Copy all active employees' shift schedules from the previous week into the target week.
+     */
+    public function copyPreviousWeek(Request $request): RedirectResponse
+    {
+        $request->validate([
+            'week_start' => ['required', 'date'],
+        ]);
+
+        $targetStart = Carbon::parse($request->input('week_start'));
+        $prevStart = $targetStart->copy()->subDays(7);
+        $prevEnd = $targetStart->copy()->subDay();
+        $factory = FactorySetting::current();
+
+        $employeeIds = User::where('role', 'karyawan')
+            ->where('is_active', true)
+            ->pluck('id');
+
+        $prevSchedules = ShiftSchedule::whereIn('user_id', $employeeIds)
+            ->whereBetween('date', [$prevStart->toDateString(), $prevEnd->toDateString()])
+            ->get()
+            ->keyBy(fn ($s) => $s->user_id.'_'.$s->date->toDateString());
+
+        DB::transaction(function () use ($employeeIds, $targetStart, $prevSchedules, $factory) {
+            foreach ($employeeIds as $empId) {
+                for ($i = 0; $i < 7; $i++) {
+                    $targetDate = $targetStart->copy()->addDays($i);
+                    $prevDateStr = $targetDate->copy()->subDays(7)->toDateString();
+                    $prev = $prevSchedules->get("{$empId}_{$prevDateStr}");
+
+                    $shiftName = $prev?->shift_name ?? 'Shift 1';
+                    [$startTime, $endTime] = $this->resolveShiftTimes($factory, $shiftName);
+
+                    ShiftSchedule::updateOrCreate(
+                        [
+                            'user_id' => $empId,
+                            'date' => $targetDate->toDateString(),
+                        ],
+                        [
+                            'shift_name' => $shiftName,
+                            'start_time' => $startTime,
+                            'end_time' => $endTime,
+                        ]
+                    );
+                }
+            }
+        });
+
+        return back()->with('success', 'Jadwal shift minggu ini berhasil disamakan dengan minggu sebelumnya.');
     }
 }

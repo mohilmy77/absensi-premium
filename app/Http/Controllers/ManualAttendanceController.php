@@ -6,6 +6,7 @@ use App\Models\Attendance;
 use App\Models\FactorySetting;
 use App\Models\ShiftSchedule;
 use App\Models\User;
+use App\Services\AttendanceService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -21,6 +22,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ManualAttendanceController extends Controller
 {
+    public function __construct(protected AttendanceService $attendanceService)
+    {
+    }
+
     /**
      * Display attendance recapitulation & manual entry view.
      */
@@ -113,7 +118,7 @@ class ManualAttendanceController extends Controller
                 'search' => (string) $request->input('search', ''),
                 'division' => (string) $request->input('division', 'Semua divisi'),
                 'shift' => (string) $request->input('shift', 'Semua shift'),
-                'period' => (string) $request->input('period', 'Semua'),
+                'period' => (string) $request->input('period', 'Hari Ini'),
                 'start_date' => (string) $request->input('start_date', ''),
                 'end_date' => (string) $request->input('end_date', ''),
             ],
@@ -124,21 +129,23 @@ class ManualAttendanceController extends Controller
                 'longitude' => (float) $factory->longitude,
                 'radius_meters' => (int) ($factory->radius_meters ?? 100),
                 'alpa_penalty_amount' => (float) ($factory->alpa_penalty_amount ?? 100000),
-                'izin_sakit_no_attachment_penalty' => (float) ($factory->izin_sakit_no_attachment_penalty ?? 50000),
+                'izin_no_attachment_penalty' => (float) ($factory->izin_no_attachment_penalty ?? 50000),
+                'sakit_no_attachment_penalty' => (float) ($factory->sakit_no_attachment_penalty ?? 50000),
                 'izin_sakit_with_attachment_penalty' => (float) ($factory->izin_sakit_with_attachment_penalty ?? 0),
             ],
         ]);
     }
 
     /**
-     * Store manual attendance record (Sakit, Izin, Alpa only).
+     * Store manual attendance record (Masuk, Sakit, Izin, Alpa).
      */
     public function store(Request $request): RedirectResponse
     {
         $request->validate([
             'user_id' => ['required', 'exists:users,id'],
-            'status' => ['required', 'string', 'in:Sakit,Izin,Alpa'],
+            'status' => ['required', 'string', 'in:Masuk,Sakit,Izin,Alpa'],
             'date' => ['required', 'date'],
+            'time_in' => ['required_if:status,Masuk', 'nullable', 'date_format:H:i'],
             'notes' => ['nullable', 'string', 'max:500'],
             'attachment' => ['nullable', 'file', 'mimes:jpeg,jpg,png,pdf', 'max:5120'],
         ]);
@@ -155,48 +162,78 @@ class ManualAttendanceController extends Controller
             return back()->withErrors(['user_id' => "Karyawan {$user->name} sudah memiliki catatan absensi pada tanggal {$dateStr}."]);
         }
 
-        // Handle attachment file upload (Surat Izin / Dokter)
+        // Handle attachment file upload (compressed image or PDF)
         $photoIn = null;
         $hasAttachment = false;
         if ($request->hasFile('attachment')) {
-            $path = $request->file('attachment')->store('attendance_photos', 'public');
-            $photoIn = '/storage/'.$path;
+            $photoIn = $this->attendanceService->storeCompressedAttachment($request->file('attachment'), $user->id);
             $hasAttachment = true;
         }
 
-        // Shift automatically fetched from ShiftSchedule for that day (User request: don't choose shift)
+        // Shift automatically fetched from ShiftSchedule for that day
         $schedule = ShiftSchedule::where('user_id', $user->id)->whereDate('date', $dateStr)->first();
         $scheduleId = $schedule?->id;
 
         $factory = FactorySetting::current();
 
-        // Salary deduction & points rules (configured in Pengaturan Pabrik):
+        $timeIn = null;
+        $finalStatus = $status;
+        $lateMinutes = 0;
+        $points = 0;
         $penalty = 0.00;
-        if ($status === 'Alpa') {
+
+        if ($status === 'Masuk') {
+            $shiftName = $schedule?->shift_name ?? 'Shift 1';
+            $shiftTimes = $factory->getShiftTimes($shiftName);
+            $clockInTime = Carbon::createFromFormat('Y-m-d H:i', "{$dateStr} {$request->input('time_in')}", 'Asia/Makassar');
+
+            $calc = $this->attendanceService->calculatePointsAndPenalty($shiftTimes['start'].':00', $clockInTime, [
+                'ontime_tolerance_minutes' => $factory->ontime_tolerance_minutes,
+                'late_tier1_max_minutes' => $factory->late_tier1_max_minutes,
+                'late_tier2_max_minutes' => $factory->late_tier2_max_minutes,
+                'late_tier3_max_minutes' => $factory->late_tier3_max_minutes,
+                'late_penalty_amount' => $factory->late_penalty_amount,
+                'ontime_points' => $factory->ontime_points,
+                'late_tier1_points' => $factory->late_tier1_points,
+                'late_tier2_points' => $factory->late_tier2_points,
+                'late_tier3_points' => $factory->late_tier3_points,
+                'late_penalty_points' => $factory->late_penalty_points,
+            ]);
+
+            $timeIn = $clockInTime->format('H:i:s');
+            $finalStatus = $calc['status'];
+            $lateMinutes = $calc['late_minutes'];
+            $points = $calc['points'];
+            $penalty = $calc['penalty'];
+            $note = $note ?: 'Dicatat manual oleh admin';
+        } elseif ($status === 'Alpa') {
             $penalty = (float) ($factory->alpa_penalty_amount ?? 100000.00);
-        } elseif ($status === 'Izin' || $status === 'Sakit') {
+        } elseif ($status === 'Izin') {
+            $penalty = $hasAttachment
+                ? 0.00
+                : (float) ($factory->izin_no_attachment_penalty ?? 50000.00);
+        } elseif ($status === 'Sakit') {
             $penalty = $hasAttachment
                 ? (float) ($factory->izin_sakit_with_attachment_penalty ?? 0.00)
-                : (float) ($factory->izin_sakit_no_attachment_penalty ?? 50000.00);
+                : (float) ($factory->sakit_no_attachment_penalty ?? 50000.00);
         }
-
-        $points = 0;
 
         Attendance::create([
             'user_id' => $user->id,
             'schedule_id' => $scheduleId,
             'date' => $dateStr,
-            'time_in' => null,
+            'time_in' => $timeIn,
             'time_out' => null,
             'photo_in' => $photoIn,
             'photo_out' => null,
-            'status' => $status,
+            'status' => $finalStatus,
             'status_note' => $note,
+            'late_minutes' => $lateMinutes,
             'points_earned' => $points,
             'penalty_amount' => $penalty,
         ]);
 
-        return back()->with('success', "Catatan absensi manual {$status} untuk {$user->name} berhasil disimpan.");
+        return back()->with('success', "Catatan absensi manual {$finalStatus} untuk {$user->name} berhasil disimpan.");
     }
 
     /**
@@ -329,7 +366,7 @@ class ManualAttendanceController extends Controller
         $now = Carbon::now('Asia/Makassar');
         $startDate = $request->input('start_date');
         $endDate = $request->input('end_date');
-        $period = $request->input('period', 'Semua');
+        $period = $request->input('period', 'Hari Ini');
 
         if (! $startDate && ! $endDate) {
             if ($period === 'Hari Ini') {

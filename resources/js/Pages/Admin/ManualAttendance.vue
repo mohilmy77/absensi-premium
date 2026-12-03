@@ -38,7 +38,7 @@ const toItem = computed(() => props.records?.to ?? 0);
 const searchQuery = ref(props.filters?.search || '');
 const selectedDivision = ref(props.filters?.division || 'Semua divisi');
 const selectedShift = ref(props.filters?.shift || 'Semua shift');
-const selectedPeriod = ref(props.filters?.period || 'Semua');
+const selectedPeriod = ref(props.filters?.period || 'Hari Ini');
 const customStartDate = ref(props.filters?.start_date || '');
 const customEndDate = ref(props.filters?.end_date || '');
 
@@ -46,8 +46,8 @@ const divisions = ['Semua divisi', 'Produksi', 'Kasir', 'Supervisor', 'Driver'];
 const shiftsList = ['Semua shift', 'Shift 1', 'Shift 2', 'Shift 3'];
 
 const periodOptions = [
-    { label: 'Semua Riwayat', value: 'Semua' },
     { label: 'Hari Ini', value: 'Hari Ini' },
+    { label: 'Semua Riwayat', value: 'Semua' },
     { label: 'Kemarin', value: 'Kemarin' },
     { label: '7 Hari Terakhir', value: '7 Hari Terakhir' },
     { label: 'Bulan Ini', value: 'Bulan Ini' },
@@ -145,12 +145,18 @@ const triggerToast = (msg) => {
 };
 
 const statuses = ['Tepat waktu', 'Terlambat', 'Sakit', 'Izin disetujui', 'Cuti', 'Alpa'];
-const manualStatuses = ['Izin', 'Sakit', 'Alpa'];
+const manualStatuses = ['Masuk', 'Izin', 'Sakit', 'Alpa'];
+
+const getCurrentTimeStr = () => {
+    const now = new Date();
+    return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+};
 
 const form = ref({
     employeeId: '',
     date: new Date().toISOString().split('T')[0],
     status: 'Izin',
+    timeIn: getCurrentTimeStr(),
     notes: '',
     attachmentFile: null,
     attachmentUrl: null,
@@ -161,7 +167,7 @@ const buildFilterParams = (pageNum = 1) => {
     if (searchQuery.value.trim()) params.search = searchQuery.value.trim();
     if (selectedDivision.value && selectedDivision.value !== 'Semua divisi') params.division = selectedDivision.value;
     if (selectedShift.value && selectedShift.value !== 'Semua shift') params.shift = selectedShift.value;
-    if (selectedPeriod.value && selectedPeriod.value !== 'Semua') params.period = selectedPeriod.value;
+    if (selectedPeriod.value && selectedPeriod.value !== 'Hari Ini') params.period = selectedPeriod.value;
     if (selectedPeriod.value === 'Kustom') {
         if (customStartDate.value) params.start_date = customStartDate.value;
         if (customEndDate.value) params.end_date = customEndDate.value;
@@ -212,6 +218,7 @@ const openAddModal = () => {
         employeeId: '',
         date: today,
         status: 'Izin',
+        timeIn: getCurrentTimeStr(),
         notes: '',
         attachmentFile: null,
         attachmentUrl: null,
@@ -223,6 +230,27 @@ const openAddModal = () => {
 };
 
 const selectedPhotoType = ref('masuk'); // 'masuk' or 'pulang'
+
+const isIzinOrSakit = (rec) => {
+    const st = (rec?.status || '').toLowerCase();
+    return st.includes('izin') || st.includes('sakit');
+};
+
+const getProofLabel = (rec) => {
+    const st = (rec?.status || '').toLowerCase();
+    if (st.includes('izin')) return 'Izin';
+    if (st.includes('sakit')) return 'Sakit';
+    return 'Masuk';
+};
+
+const getProofButtonClass = (rec) => {
+    const st = (rec?.status || '').toLowerCase();
+    if (st.includes('izin')) return 'text-sky-700 hover:text-sky-800 bg-sky-50 hover:bg-sky-100 border-sky-200/90';
+    if (st.includes('sakit')) return 'text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 border-amber-200/90';
+    return 'text-blue-700 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 border-blue-200/90';
+};
+
+const isPdfUrl = (url) => String(url || '').toLowerCase().split('?')[0].endsWith('.pdf');
 
 const openPhotoModal = (rec, type = 'masuk') => {
     selectedPhotoRecord.value = rec;
@@ -255,15 +283,64 @@ const formatDateSlash = (dateStr) => {
     return dateStr;
 };
 
-const handleFileUpload = (e) => {
+const compressImageFile = (file, maxDim = 1024, quality = 0.75) => {
+    return new Promise((resolve) => {
+        if (!file || !file.type.startsWith('image/')) {
+            resolve(file);
+            return;
+        }
+        const img = new Image();
+        const objectUrl = URL.createObjectURL(file);
+        img.onload = () => {
+            URL.revokeObjectURL(objectUrl);
+            let { width, height } = img;
+            if (width > maxDim || height > maxDim) {
+                if (width >= height) {
+                    height = Math.round(height * (maxDim / width));
+                    width = maxDim;
+                } else {
+                    width = Math.round(width * (maxDim / height));
+                    height = maxDim;
+                }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+                resolve(file);
+                return;
+            }
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, width, height);
+            ctx.drawImage(img, 0, 0, width, height);
+            canvas.toBlob((blob) => {
+                if (!blob) {
+                    resolve(file);
+                    return;
+                }
+                const baseName = file.name.replace(/\.[^/.]+$/, '');
+                resolve(new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' }));
+            }, 'image/jpeg', quality);
+        };
+        img.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            resolve(file);
+        };
+        img.src = objectUrl;
+    });
+};
+
+const handleFileUpload = async (e) => {
     const file = e.target.files[0];
     if (file) {
-        form.value.attachmentFile = file;
+        const processedFile = await compressImageFile(file);
+        form.value.attachmentFile = processedFile;
         const reader = new FileReader();
         reader.onload = (event) => {
             form.value.attachmentUrl = event.target.result;
         };
-        reader.readAsDataURL(file);
+        reader.readAsDataURL(processedFile);
     } else {
         form.value.attachmentFile = null;
         form.value.attachmentUrl = null;
@@ -275,6 +352,10 @@ const submitRecord = () => {
         alert('Pilih karyawan yang belum absen terlebih dahulu!');
         return;
     }
+    if (form.value.status === 'Masuk' && !form.value.timeIn) {
+        alert('Masukkan jam masuk karyawan terlebih dahulu!');
+        return;
+    }
 
     const emp = currentEmployeesList.value.find(e => e.id === form.value.employeeId || e.nik === form.value.employeeId);
     const targetUserId = typeof emp?.id === 'number' ? emp.id : (emp?.userId || form.value.employeeId);
@@ -283,6 +364,9 @@ const submitRecord = () => {
     formData.append('user_id', targetUserId);
     formData.append('status', form.value.status);
     formData.append('date', form.value.date);
+    if (form.value.status === 'Masuk' && form.value.timeIn) {
+        formData.append('time_in', form.value.timeIn);
+    }
     if (form.value.notes) {
         formData.append('notes', form.value.notes);
     }
@@ -363,7 +447,7 @@ const resetAllFilters = () => {
     searchQuery.value = '';
     selectedDivision.value = 'Semua divisi';
     selectedShift.value = 'Semua shift';
-    selectedPeriod.value = 'Semua';
+    selectedPeriod.value = 'Hari Ini';
     customStartDate.value = '';
     customEndDate.value = '';
     fetchRecords(1);
@@ -374,7 +458,7 @@ const isAnyFilterActive = computed(() => {
     return searchQuery.value !== '' || 
         selectedDivision.value !== 'Semua divisi' || 
         selectedShift.value !== 'Semua shift' || 
-        selectedPeriod.value !== 'Semua' || 
+        selectedPeriod.value !== 'Hari Ini' || 
         customStartDate.value !== '' || 
         customEndDate.value !== '';
 });
@@ -416,6 +500,7 @@ const exportAttendanceExcel = () => {
         if (searchQuery.value) params.search = searchQuery.value;
         if (selectedDivision.value && selectedDivision.value !== 'Semua divisi') params.division = selectedDivision.value;
         if (selectedShift.value && selectedShift.value !== 'Semua shift') params.shift = selectedShift.value;
+        if (selectedPeriod.value) params.period = selectedPeriod.value;
         if (startDate) params.start_date = startDate;
         if (endDate) params.end_date = endDate;
 
@@ -577,6 +662,7 @@ const exportAttendanceExcel = () => {
                                 <th class="px-6 py-4 font-semibold text-center">Status</th>
                                 <th class="px-6 py-4 font-semibold text-center">Bukti foto</th>
                                 <th class="px-6 py-4 font-semibold text-right">Poin</th>
+                                <th class="px-6 py-4 font-semibold">Keterangan</th>
                                 <th class="px-6 py-4 font-semibold text-right">Aksi</th>
                             </tr>
                         </thead>
@@ -625,12 +711,13 @@ const exportAttendanceExcel = () => {
                                 <!-- Bukti Foto Column (Masuk & Pulang) -->
                                 <td class="px-6 py-4 text-center">
                                     <div class="flex items-center justify-center gap-1.5">
-                                        <!-- Foto Masuk Button -->
+                                        <!-- Foto Masuk / Izin / Sakit Button -->
                                         <button v-if="att.photo || att.attachment" @click="openPhotoModal(att, 'masuk')" 
-                                            class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200/90 rounded-lg transition-colors shadow-2xs"
-                                            title="Lihat Bukti Foto Absen Masuk">
-                                            <svg class="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path></svg>
-                                            <span>Masuk</span>
+                                            class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold border rounded-lg transition-colors shadow-2xs"
+                                            :class="getProofButtonClass(att)"
+                                            :title="`Lihat Bukti Foto ${getProofLabel(att)}`">
+                                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path></svg>
+                                            <span>{{ getProofLabel(att) }}</span>
                                         </button>
                                         <span v-else class="text-xs text-slate-300">-</span>
 
@@ -646,6 +733,11 @@ const exportAttendanceExcel = () => {
                                     </div>
                                 </td>
                                 <td class="px-6 py-4 text-[13px] font-bold text-slate-700 text-right">{{ att.points }}</td>
+                                <td class="px-6 py-4 text-xs">
+                                    <span v-if="Number(att.penalty) > 0" class="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200/80">
+                                        Potongan Rp {{ Number(att.penalty).toLocaleString('id-ID') }}
+                                    </span>
+                                </td>
                                 <td class="px-6 py-4 text-right">
                                     <button @click="confirmDelete(att)" class="p-1.5 text-slate-400 hover:text-rose-600 transition-colors rounded-lg hover:bg-rose-50" title="Hapus Catatan (Karyawan dapat absen ulang)">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
@@ -653,7 +745,7 @@ const exportAttendanceExcel = () => {
                                 </td>
                             </tr>
                             <tr v-if="paginatedRecords.length === 0">
-                                <td colspan="10" class="px-6 py-12 text-center text-slate-400 text-xs">
+                                <td colspan="11" class="px-6 py-12 text-center text-slate-400 text-xs">
                                     Tidak ada data absensi yang sesuai dengan kriteria filter dan pencarian.
                                 </td>
                             </tr>
@@ -715,8 +807,9 @@ const exportAttendanceExcel = () => {
                 <div class="px-5 sm:px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50 shrink-0">
                     <div>
                         <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
-                            <span>Verifikasi Bukti Foto Absen {{ selectedPhotoType === 'pulang' ? 'Pulang' : 'Masuk' }}</span>
-                            <span class="bg-emerald-100 text-emerald-700 text-[10px] font-bold px-2 py-0.5 rounded-full">GPS Valid</span>
+                            <span>{{ selectedPhotoType !== 'pulang' && isIzinOrSakit(selectedPhotoRecord) ? `Bukti Lampiran ${getProofLabel(selectedPhotoRecord)}` : `Verifikasi Bukti Foto Absen ${selectedPhotoType === 'pulang' ? 'Pulang' : 'Masuk'}` }}</span>
+                            <span v-if="selectedPhotoType === 'pulang' || !isIzinOrSakit(selectedPhotoRecord)" class="bg-emerald-100 text-emerald-700 text-[10px] font-bold px-2 py-0.5 rounded-full">GPS Valid</span>
+                            <span v-else class="bg-sky-100 text-sky-700 text-[10px] font-bold px-2 py-0.5 rounded-full">Lampiran {{ getProofLabel(selectedPhotoRecord) }}</span>
                         </h3>
                         <p class="text-xs text-slate-500 mt-0.5">{{ selectedPhotoRecord.name }} • {{ selectedPhotoRecord.division }} ({{ selectedPhotoRecord.shift }})</p>
                     </div>
@@ -732,7 +825,7 @@ const exportAttendanceExcel = () => {
                             class="flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5"
                             :class="selectedPhotoType === 'masuk' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"></path></svg>
-                            <span>Foto Masuk ({{ selectedPhotoRecord.timeIn }})</span>
+                            <span>Foto {{ getProofLabel(selectedPhotoRecord) }} ({{ selectedPhotoRecord.timeIn }})</span>
                         </button>
                         <button v-if="selectedPhotoRecord.photoOut" @click="selectedPhotoType = 'pulang'" 
                             class="flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5"
@@ -744,16 +837,27 @@ const exportAttendanceExcel = () => {
                 </div>
 
                 <div class="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1">
-                    <!-- Photo Display Container -->
+                    <!-- Photo / Attachment Display Container -->
                     <div class="rounded-xl overflow-hidden border border-slate-200 bg-slate-900 shadow-inner flex items-center justify-center aspect-4/3 relative">
-                        <img v-if="currentModalPhoto" 
-                            :src="currentModalPhoto" 
-                            :alt="`Bukti Selfie ${selectedPhotoRecord.name}`" 
-                            class="w-full h-full object-cover" />
+                        <template v-if="currentModalPhoto">
+                            <iframe v-if="isPdfUrl(currentModalPhoto)"
+                                :src="currentModalPhoto"
+                                class="w-full h-full bg-white"
+                                title="Lampiran PDF"></iframe>
+                            <img v-else
+                                :src="currentModalPhoto"
+                                :alt="`Bukti ${getProofLabel(selectedPhotoRecord)} ${selectedPhotoRecord.name}`"
+                                class="w-full h-full object-contain bg-slate-950" />
+                        </template>
                         <div v-else class="text-slate-400 text-xs text-center p-6 flex flex-col items-center gap-2">
                             <svg class="w-8 h-8 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
-                            <span>Foto bukti {{ selectedPhotoType === 'pulang' ? 'pulang' : 'masuk' }} tidak tersedia.</span>
+                            <span>Foto bukti {{ selectedPhotoType === 'pulang' ? 'pulang' : getProofLabel(selectedPhotoRecord).toLowerCase() }} tidak tersedia.</span>
                         </div>
+                    </div>
+                    <div v-if="currentModalPhoto && isPdfUrl(currentModalPhoto)" class="flex justify-end">
+                        <a :href="currentModalPhoto" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-blue-600 hover:text-blue-800 underline">
+                            Buka file PDF di tab baru
+                        </a>
                     </div>
 
                     <!-- Details Metadata (Tanpa Catatan) -->
@@ -761,35 +865,37 @@ const exportAttendanceExcel = () => {
                         <div class="flex justify-between items-center">
                             <span class="text-slate-500">Waktu & Tanggal:</span>
                             <span class="font-bold text-slate-800">
-                                {{ currentModalTime }} WITA • {{ formatDateIndo(selectedPhotoRecord.date) }} ({{ selectedPhotoType === 'pulang' ? 'Presensi Pulang' : 'Presensi Datang' }})
+                                {{ currentModalTime !== '-' ? `${currentModalTime} WITA • ` : '' }}{{ formatDateIndo(selectedPhotoRecord.date) }} ({{ selectedPhotoType === 'pulang' ? 'Presensi Pulang' : (isIzinOrSakit(selectedPhotoRecord) ? getProofLabel(selectedPhotoRecord) : 'Presensi Datang') }})
                             </span>
                         </div>
                         <div class="flex justify-between items-center">
                             <span class="text-slate-500">Status Kehadiran:</span>
                             <span class="font-bold text-blue-600">{{ selectedPhotoRecord.status }} ({{ selectedPhotoRecord.points }} poin)</span>
                         </div>
-                        <div class="flex justify-between items-center">
-                            <span class="text-slate-500">Titik Koordinat:</span>
-                            <div class="flex items-center gap-2">
-                                <template v-if="selectedPhotoRecord.lat && selectedPhotoRecord.lng">
-                                    <span class="font-mono text-slate-700 font-semibold">{{ Number(selectedPhotoRecord.lat).toFixed(6) }}, {{ Number(selectedPhotoRecord.lng).toFixed(6) }}</span>
-                                    <a :href="`https://maps.google.com/?q=${selectedPhotoRecord.lat},${selectedPhotoRecord.lng}`" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:text-blue-800 text-[11px] font-semibold underline inline-flex items-center gap-1">
-                                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
-                                        Buka Maps
-                                    </a>
-                                </template>
-                                <span v-else-if="props.factory?.latitude && props.factory?.longitude" class="font-mono text-slate-700 font-semibold">
-                                    {{ Number(props.factory.latitude).toFixed(6) }}, {{ Number(props.factory.longitude).toFixed(6) }}
-                                </span>
-                                <span v-else class="text-slate-400">-</span>
+                        <template v-if="selectedPhotoType === 'pulang' || !isIzinOrSakit(selectedPhotoRecord)">
+                            <div class="flex justify-between items-center">
+                                <span class="text-slate-500">Titik Koordinat:</span>
+                                <div class="flex items-center gap-2">
+                                    <template v-if="selectedPhotoRecord.lat && selectedPhotoRecord.lng">
+                                        <span class="font-mono text-slate-700 font-semibold">{{ Number(selectedPhotoRecord.lat).toFixed(6) }}, {{ Number(selectedPhotoRecord.lng).toFixed(6) }}</span>
+                                        <a :href="`https://maps.google.com/?q=${selectedPhotoRecord.lat},${selectedPhotoRecord.lng}`" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:text-blue-800 text-[11px] font-semibold underline inline-flex items-center gap-1">
+                                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
+                                            Buka Maps
+                                        </a>
+                                    </template>
+                                    <span v-else-if="props.factory?.latitude && props.factory?.longitude" class="font-mono text-slate-700 font-semibold">
+                                        {{ Number(props.factory.latitude).toFixed(6) }}, {{ Number(props.factory.longitude).toFixed(6) }}
+                                    </span>
+                                    <span v-else class="text-slate-400">-</span>
+                                </div>
                             </div>
-                        </div>
-                        <div class="flex justify-between items-center">
-                            <span class="text-slate-500">Jarak ke Pabrik:</span>
-                            <span class="font-bold text-emerald-600">
-                                {{ selectedPhotoRecord.distanceMeters || selectedPhotoRecord.distance ? `${selectedPhotoRecord.distanceMeters || selectedPhotoRecord.distance} meter (Di dalam radius ${props.factory?.radius_meters ?? 100}m)` : 'Terverifikasi dalam radius pabrik' }}
-                            </span>
-                        </div>
+                            <div class="flex justify-between items-center">
+                                <span class="text-slate-500">Jarak ke Pabrik:</span>
+                                <span class="font-bold text-emerald-600">
+                                    {{ selectedPhotoRecord.distanceMeters || selectedPhotoRecord.distance ? `${selectedPhotoRecord.distanceMeters || selectedPhotoRecord.distance} meter (Di dalam radius ${props.factory?.radius_meters ?? 100}m)` : 'Terverifikasi dalam radius pabrik' }}
+                                </span>
+                            </div>
+                        </template>
                     </div>
                 </div>
                 <div class="px-5 sm:px-6 py-3.5 border-t border-slate-100 bg-slate-50 flex justify-end shrink-0">
@@ -843,13 +949,24 @@ const exportAttendanceExcel = () => {
                                 <label class="text-xs font-semibold text-slate-600">Status Kehadiran <span class="text-rose-500">*</span></label>
                                 <div class="relative">
                                     <select v-model="form.status" class="w-full appearance-none bg-slate-50 border border-slate-200 rounded-lg pl-3.5 pr-10 py-2 text-sm text-slate-900 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all cursor-pointer">
-                                        <option v-for="stat in manualStatuses" :key="stat" :value="stat">{{ stat }}</option>
+                                        <option v-for="stat in manualStatuses" :key="stat" :value="stat">{{ stat === 'Masuk' ? 'Masuk (Hadir)' : stat }}</option>
                                     </select>
                                     <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-400">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
                                     </div>
                                 </div>
                             </div>
+                        </div>
+
+                        <div class="space-y-1.5" v-if="form.status === 'Masuk'">
+                            <label class="text-xs font-semibold text-slate-600 flex items-center justify-between">
+                                <span>Jam Masuk (WITA) <span class="text-rose-500">*</span></span>
+                                <span class="text-[10px] text-slate-400">Untuk karyawan yang lupa absen masuk</span>
+                            </label>
+                            <input v-model="form.timeIn" type="time" required class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all">
+                            <p class="text-[11px] text-blue-700 bg-blue-50 border border-blue-100 rounded-lg px-3 py-2 mt-1">
+                                Status (Tepat waktu / Terlambat), poin, dan denda otomatis dihitung berdasarkan jadwal shift karyawan pada tanggal tersebut.
+                            </p>
                         </div>
 
                         <div class="space-y-1.5" v-if="form.status === 'Izin' || form.status === 'Sakit'">
@@ -860,10 +977,18 @@ const exportAttendanceExcel = () => {
                             <input type="file" accept="image/*,.pdf" @change="handleFileUpload" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-500 file:mr-3 file:py-1 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer">
                             <p class="text-[11px] text-emerald-600 mt-1" v-if="form.attachmentFile">
                                 ✓ File terlampir: <span class="font-semibold">{{ form.attachmentFile.name }}</span>
-                                ({{ Number(props.factory?.izin_sakit_with_attachment_penalty ?? 0) > 0 ? 'Dikenakan potongan Rp ' + Number(props.factory?.izin_sakit_with_attachment_penalty ?? 0).toLocaleString('id-ID') : 'Gaji dihitung penuh, tanpa potongan' }}).
+                                <template v-if="form.status === 'Izin'">
+                                    (Gaji dihitung penuh, tanpa potongan).
+                                </template>
+                                <template v-else>
+                                    ({{ Number(props.factory?.izin_sakit_with_attachment_penalty ?? 0) > 0 ? 'Dikenakan potongan Rp ' + Number(props.factory?.izin_sakit_with_attachment_penalty ?? 0).toLocaleString('id-ID') : 'Gaji dihitung penuh, tanpa potongan' }}).
+                                </template>
+                            </p>
+                            <p class="text-[11px] text-amber-600 mt-1" v-else-if="form.status === 'Izin'">
+                                * Tanpa lampiran: <strong>Gaji hari ini tidak dihitung</strong>, dan dikenakan <strong>potongan denda Izin Rp {{ Number(props.factory?.izin_no_attachment_penalty ?? 50000).toLocaleString('id-ID') }}</strong>.
                             </p>
                             <p class="text-[11px] text-amber-600 mt-1" v-else>
-                                * Tanpa lampiran: Gaji hari ini tetap dihitung, namun dikenakan <strong>potongan denda Rp {{ Number(props.factory?.izin_sakit_no_attachment_penalty ?? 50000).toLocaleString('id-ID') }}</strong>.
+                                * Tanpa lampiran: Gaji hari ini tetap dihitung, namun dikenakan <strong>potongan denda Sakit Rp {{ Number(props.factory?.sakit_no_attachment_penalty ?? 50000).toLocaleString('id-ID') }}</strong>.
                             </p>
                         </div>
 

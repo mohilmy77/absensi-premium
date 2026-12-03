@@ -44,7 +44,8 @@ class GeofencingController extends Controller
                 'late_tier3_points' => (int) ($factory->late_tier3_points ?? 0),
                 'late_penalty_points' => (int) ($factory->late_penalty_points ?? 0),
                 'alpa_penalty_amount' => (float) ($factory->alpa_penalty_amount ?? 100000),
-                'izin_sakit_no_attachment_penalty' => (float) ($factory->izin_sakit_no_attachment_penalty ?? 50000),
+                'izin_no_attachment_penalty' => (float) ($factory->izin_no_attachment_penalty ?? 50000),
+                'sakit_no_attachment_penalty' => (float) ($factory->sakit_no_attachment_penalty ?? 50000),
                 'izin_sakit_with_attachment_penalty' => (float) ($factory->izin_sakit_with_attachment_penalty ?? 0),
             ],
         ]);
@@ -81,7 +82,8 @@ class GeofencingController extends Controller
             'late_tier3_points' => ['required', 'integer', 'min:0', 'max:1000'],
             'late_penalty_points' => ['required', 'integer', 'min:0', 'max:1000'],
             'alpa_penalty_amount' => ['required', 'numeric', 'min:0', 'max:1000000'],
-            'izin_sakit_no_attachment_penalty' => ['required', 'numeric', 'min:0', 'max:1000000'],
+            'izin_no_attachment_penalty' => ['required', 'numeric', 'min:0', 'max:1000000'],
+            'sakit_no_attachment_penalty' => ['required', 'numeric', 'min:0', 'max:1000000'],
             'izin_sakit_with_attachment_penalty' => ['required', 'numeric', 'min:0', 'max:1000000'],
         ]);
 
@@ -112,7 +114,8 @@ class GeofencingController extends Controller
             'late_tier3_points' => (int) $request->input('late_tier3_points'),
             'late_penalty_points' => (int) $request->input('late_penalty_points'),
             'alpa_penalty_amount' => (float) $request->input('alpa_penalty_amount'),
-            'izin_sakit_no_attachment_penalty' => (float) $request->input('izin_sakit_no_attachment_penalty'),
+            'izin_no_attachment_penalty' => (float) $request->input('izin_no_attachment_penalty'),
+            'sakit_no_attachment_penalty' => (float) $request->input('sakit_no_attachment_penalty'),
             'izin_sakit_with_attachment_penalty' => (float) $request->input('izin_sakit_with_attachment_penalty'),
         ]);
 

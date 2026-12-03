@@ -38,7 +38,8 @@ const latePenaltyPoints = ref(props.factory?.late_penalty_points ?? 0);
 
 // Absence Penalties (Alpa, Izin & Sakit)
 const alpaPenaltyAmount = ref(props.factory?.alpa_penalty_amount ?? 100000);
-const izinSakitNoAttachmentPenalty = ref(props.factory?.izin_sakit_no_attachment_penalty ?? 50000);
+const izinNoAttachmentPenalty = ref(props.factory?.izin_no_attachment_penalty ?? 50000);
+const sakitNoAttachmentPenalty = ref(props.factory?.sakit_no_attachment_penalty ?? 50000);
 const izinSakitWithAttachmentPenalty = ref(props.factory?.izin_sakit_with_attachment_penalty ?? 0);
 
 // Helper to add or subtract minutes from "HH:MM"
@@ -107,7 +108,8 @@ onMounted(() => {
         lateTier3Points.value = Number(props.factory.late_tier3_points ?? lateTier3Points.value);
         latePenaltyPoints.value = Number(props.factory.late_penalty_points ?? latePenaltyPoints.value);
         alpaPenaltyAmount.value = Number(props.factory.alpa_penalty_amount ?? alpaPenaltyAmount.value);
-        izinSakitNoAttachmentPenalty.value = Number(props.factory.izin_sakit_no_attachment_penalty ?? izinSakitNoAttachmentPenalty.value);
+        izinNoAttachmentPenalty.value = Number(props.factory.izin_no_attachment_penalty ?? izinNoAttachmentPenalty.value);
+        sakitNoAttachmentPenalty.value = Number(props.factory.sakit_no_attachment_penalty ?? sakitNoAttachmentPenalty.value);
         izinSakitWithAttachmentPenalty.value = Number(props.factory.izin_sakit_with_attachment_penalty ?? izinSakitWithAttachmentPenalty.value);
     }
 });
@@ -183,7 +185,8 @@ const saveSettings = () => {
         late_tier3_points: Number(lateTier3Points.value),
         late_penalty_points: Number(latePenaltyPoints.value),
         alpa_penalty_amount: Number(alpaPenaltyAmount.value),
-        izin_sakit_no_attachment_penalty: Number(izinSakitNoAttachmentPenalty.value),
+        izin_no_attachment_penalty: Number(izinNoAttachmentPenalty.value),
+        sakit_no_attachment_penalty: Number(sakitNoAttachmentPenalty.value),
         izin_sakit_with_attachment_penalty: Number(izinSakitWithAttachmentPenalty.value),
     }, {
         preserveScroll: true,
@@ -720,7 +723,7 @@ const circleScalePx = computed(() => {
                 <!-- Pengaturan Potongan Ketidakhadiran (Alpa, Izin & Sakit) -->
                 <div class="pt-4 border-t border-slate-100 space-y-3">
                     <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">Pengaturan Potongan Alpa, Izin &amp; Sakit</h3>
-                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                         <!-- Potongan Alpa -->
                         <div class="p-4 rounded-xl bg-rose-50/50 border border-rose-200 space-y-2.5">
                             <div class="flex items-center justify-between">
@@ -735,24 +738,38 @@ const circleScalePx = computed(() => {
                             <p class="text-[10px] text-rose-700">Potongan ketika admin mencatat status Alpa untuk karyawan.</p>
                         </div>
 
-                        <!-- Potongan Izin / Sakit Tanpa Lampiran -->
+                        <!-- Potongan Izin Tanpa Lampiran -->
                         <div class="p-4 rounded-xl bg-amber-50/50 border border-amber-200 space-y-2.5">
                             <div class="flex items-center justify-between">
-                                <span class="text-xs font-bold text-amber-900">Izin / Sakit Tanpa Lampiran</span>
-                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-700">Rp {{ Number(izinSakitNoAttachmentPenalty || 0).toLocaleString('id-ID') }}</span>
+                                <span class="text-xs font-bold text-amber-900">Izin Tanpa Lampiran</span>
+                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-700">Rp {{ Number(izinNoAttachmentPenalty || 0).toLocaleString('id-ID') }}</span>
                             </div>
                             <div>
                                 <label class="block text-[11px] font-semibold text-slate-600 mb-1">Nominal Potongan (Rp)</label>
-                                <input v-model.number="izinSakitNoAttachmentPenalty" type="number" min="0" step="5000"
+                                <input v-model.number="izinNoAttachmentPenalty" type="number" min="0" step="5000"
                                     class="w-full px-3 py-1.5 text-xs font-bold font-mono border border-amber-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20">
                             </div>
-                            <p class="text-[10px] text-amber-700">Potongan ketika Izin/Sakit dicatat tanpa melampirkan surat atau foto.</p>
+                            <p class="text-[10px] text-amber-700">Gaji hari itu tidak dihitung dan dikenakan potongan ketika status Izin dicatat tanpa lampiran.</p>
+                        </div>
+
+                        <!-- Potongan Sakit Tanpa Lampiran -->
+                        <div class="p-4 rounded-xl bg-orange-50/50 border border-orange-200 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-orange-900">Sakit Tanpa Lampiran</span>
+                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-orange-100 text-orange-700">Rp {{ Number(sakitNoAttachmentPenalty || 0).toLocaleString('id-ID') }}</span>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Nominal Potongan (Rp)</label>
+                                <input v-model.number="sakitNoAttachmentPenalty" type="number" min="0" step="5000"
+                                    class="w-full px-3 py-1.5 text-xs font-bold font-mono border border-orange-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20">
+                            </div>
+                            <p class="text-[10px] text-orange-700">Potongan ketika status Sakit dicatat tanpa melampirkan surat dokter atau foto.</p>
                         </div>
 
                         <!-- Potongan Izin / Sakit Dengan Lampiran -->
                         <div class="p-4 rounded-xl bg-emerald-50/50 border border-emerald-200 space-y-2.5">
                             <div class="flex items-center justify-between">
-                                <span class="text-xs font-bold text-emerald-900">Izin / Sakit Ada Lampiran</span>
+                                <span class="text-xs font-bold text-emerald-900">Sakit Ada Lampiran</span>
                                 <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-700">Rp {{ Number(izinSakitWithAttachmentPenalty || 0).toLocaleString('id-ID') }}</span>
                             </div>
                             <div>
@@ -760,7 +777,7 @@ const circleScalePx = computed(() => {
                                 <input v-model.number="izinSakitWithAttachmentPenalty" type="number" min="0" step="5000"
                                     class="w-full px-3 py-1.5 text-xs font-bold font-mono border border-emerald-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20">
                             </div>
-                            <p class="text-[10px] text-emerald-700">Potongan ketika Izin/Sakit disertai lampiran surat izin atau dokter.</p>
+                            <p class="text-[10px] text-emerald-700">Potongan ketika Sakit disertai lampiran surat dokter (Izin ada lampiran bebas potongan &amp; gaji dihitung).</p>
                         </div>
                     </div>
                 </div>

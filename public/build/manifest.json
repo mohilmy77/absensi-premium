@@ -1,6 +1,6 @@
 {
   "resources/js/Pages/Admin/Dashboard.vue": {
-    "file": "assets/Dashboard-3jkzfS5O.js",
+    "file": "assets/Dashboard-CzK2BeS0.js",
     "name": "Dashboard",
     "src": "resources/js/Pages/Admin/Dashboard.vue",
     "isDynamicEntry": true,
@@ -9,7 +9,7 @@
     ]
   },
   "resources/js/Pages/Admin/Employees.vue": {
-    "file": "assets/Employees-nStN3Ohy.js",
+    "file": "assets/Employees-PWk1EcHF.js",
     "name": "Employees",
     "src": "resources/js/Pages/Admin/Employees.vue",
     "isDynamicEntry": true,
@@ -18,7 +18,7 @@
     ]
   },
   "resources/js/Pages/Admin/Geofencing.vue": {
-    "file": "assets/Geofencing-DE25dVrF.js",
+    "file": "assets/Geofencing-CbaUDuI2.js",
     "name": "Geofencing",
     "src": "resources/js/Pages/Admin/Geofencing.vue",
     "isDynamicEntry": true,
@@ -27,7 +27,7 @@
     ]
   },
   "resources/js/Pages/Admin/ManualAttendance.vue": {
-    "file": "assets/ManualAttendance-B5PcMogi.js",
+    "file": "assets/ManualAttendance-zqHpI1Kp.js",
     "name": "ManualAttendance",
     "src": "resources/js/Pages/Admin/ManualAttendance.vue",
     "isDynamicEntry": true,
@@ -36,7 +36,7 @@
     ]
   },
   "resources/js/Pages/Admin/Payroll.vue": {
-    "file": "assets/Payroll-CfH041hR.js",
+    "file": "assets/Payroll-XljogZNv.js",
     "name": "Payroll",
     "src": "resources/js/Pages/Admin/Payroll.vue",
     "isDynamicEntry": true,
@@ -44,11 +44,11 @@
       "resources/js/app.js"
     ],
     "css": [
-      "assets/Payroll-CWgXU0Kk.css"
+      "assets/Payroll-CProU-it.css"
     ]
   },
   "resources/js/Pages/Admin/Profile.vue": {
-    "file": "assets/Profile-B6E48H1g.js",
+    "file": "assets/Profile-2vo-gqCj.js",
     "name": "Profile",
     "src": "resources/js/Pages/Admin/Profile.vue",
     "isDynamicEntry": true,
@@ -57,7 +57,7 @@
     ]
   },
   "resources/js/Pages/Admin/Schedule.vue": {
-    "file": "assets/Schedule-DnzANVpb.js",
+    "file": "assets/Schedule-BQW0rKuE.js",
     "name": "Schedule",
     "src": "resources/js/Pages/Admin/Schedule.vue",
     "isDynamicEntry": true,
@@ -66,7 +66,7 @@
     ]
   },
   "resources/js/Pages/Auth/ForgotPassword.vue": {
-    "file": "assets/ForgotPassword-CJ051V1M.js",
+    "file": "assets/ForgotPassword-D4UY7PvX.js",
     "name": "ForgotPassword",
     "src": "resources/js/Pages/Auth/ForgotPassword.vue",
     "isDynamicEntry": true,
@@ -75,7 +75,7 @@
     ]
   },
   "resources/js/Pages/Auth/Login.vue": {
-    "file": "assets/Login-DyLbD3FI.js",
+    "file": "assets/Login-DN5-jhge.js",
     "name": "Login",
     "src": "resources/js/Pages/Auth/Login.vue",
     "isDynamicEntry": true,
@@ -84,7 +84,7 @@
     ]
   },
   "resources/js/Pages/Auth/ResetPassword.vue": {
-    "file": "assets/ResetPassword-BR9J3SfP.js",
+    "file": "assets/ResetPassword-DCGmbftZ.js",
     "name": "ResetPassword",
     "src": "resources/js/Pages/Auth/ResetPassword.vue",
     "isDynamicEntry": true,
@@ -93,7 +93,7 @@
     ]
   },
   "resources/js/Pages/Employee/Attendance.vue": {
-    "file": "assets/Attendance-BFd7mAj4.js",
+    "file": "assets/Attendance-Dpqk9yGM.js",
     "name": "Attendance",
     "src": "resources/js/Pages/Employee/Attendance.vue",
     "isDynamicEntry": true,
@@ -102,7 +102,7 @@
     ]
   },
   "resources/js/Pages/Employee/Dashboard.vue": {
-    "file": "assets/Dashboard-CS8yXkPM.js",
+    "file": "assets/Dashboard-gJWmPerx.js",
     "name": "Dashboard",
     "src": "resources/js/Pages/Employee/Dashboard.vue",
     "isDynamicEntry": true,
@@ -111,7 +111,7 @@
     ]
   },
   "resources/js/Pages/Employee/History.vue": {
-    "file": "assets/History-BNFyWCmz.js",
+    "file": "assets/History-YOub88iV.js",
     "name": "History",
     "src": "resources/js/Pages/Employee/History.vue",
     "isDynamicEntry": true,
@@ -120,7 +120,7 @@
     ]
   },
   "resources/js/Pages/Employee/Password.vue": {
-    "file": "assets/Password-BNFHx_k2.js",
+    "file": "assets/Password-D4_mis1N.js",
     "name": "Password",
     "src": "resources/js/Pages/Employee/Password.vue",
     "isDynamicEntry": true,
@@ -129,7 +129,7 @@
     ]
   },
   "resources/js/Pages/Employee/Payroll.vue": {
-    "file": "assets/Payroll-Mbx2Whu3.js",
+    "file": "assets/Payroll-JwB3e7bt.js",
     "name": "Payroll",
     "src": "resources/js/Pages/Employee/Payroll.vue",
     "isDynamicEntry": true,
@@ -138,7 +138,7 @@
     ]
   },
   "resources/js/Pages/Employee/Schedule.vue": {
-    "file": "assets/Schedule-BzDGa6WL.js",
+    "file": "assets/Schedule-DrCaK0pJ.js",
     "name": "Schedule",
     "src": "resources/js/Pages/Employee/Schedule.vue",
     "isDynamicEntry": true,
@@ -147,7 +147,7 @@
     ]
   },
   "resources/js/app.js": {
-    "file": "assets/app-6_3MCFwJ.js",
+    "file": "assets/app-BAIlltxD.js",
     "name": "app",
     "src": "resources/js/app.js",
     "isEntry": true,
@@ -170,7 +170,7 @@
       "resources/js/Pages/Employee/Schedule.vue"
     ],
     "css": [
-      "assets/app-DITmkUDE.css"
+      "assets/app-CKu_cHYT.css"
     ]
   }
 }

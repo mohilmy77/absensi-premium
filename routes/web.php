@@ -61,6 +61,8 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
     Route::get('/schedule', [ScheduleController::class, 'adminView'])->name('schedule');
     Route::get('/schedule/export', [ScheduleController::class, 'export'])->name('schedule.export');
     Route::post('/schedule', [ScheduleController::class, 'update'])->name('schedule.update');
+    Route::post('/schedule/bulk-employee', [ScheduleController::class, 'bulkAssignEmployee'])->name('schedule.bulk-employee');
+    Route::post('/schedule/copy-previous', [ScheduleController::class, 'copyPreviousWeek'])->name('schedule.copy-previous');
 
     Route::get('/geofencing', [GeofencingController::class, 'index'])->name('geofencing');
     Route::post('/geofencing', [GeofencingController::class, 'update'])->name('geofencing.update');

@@ -193,6 +193,59 @@ const saveSchedule = () => {
     triggerToast('Semua perubahan shift tersimpan otomatis ke database.');
 };
 
+const activeWeekStart = computed(() => props.currentStart || weekDates.value[0]?.fullDate || '');
+const showCopyConfirmModal = ref(false);
+const isBulkProcessing = ref(false);
+
+const onBulkEmployeeShift = (emp, event) => {
+    const newShift = event.target.value;
+    event.target.value = '';
+    if (!newShift || !activeWeekStart.value) return;
+
+    if (!localMatrix.value[emp.id]) localMatrix.value[emp.id] = {};
+    weekDates.value.forEach((day) => {
+        if (day.fullDate) {
+            localMatrix.value[emp.id][day.fullDate] = newShift;
+        }
+    });
+
+    router.post(route('admin.schedule.bulk-employee'), {
+        user_id: emp.id,
+        week_start: activeWeekStart.value,
+        shift_name: newShift,
+    }, {
+        preserveScroll: true,
+        preserveState: true,
+        onSuccess: () => {
+            triggerToast(`Jadwal ${emp.name} selama seminggu berhasil diatur ke ${newShift}`);
+        },
+        onError: (err) => {
+            triggerToast('Gagal mengatur jadwal seminggu: ' + (Object.values(err)[0] || 'Terjadi kesalahan'));
+        },
+    });
+};
+
+const executeCopyPreviousWeek = () => {
+    if (!activeWeekStart.value || isBulkProcessing.value) return;
+    isBulkProcessing.value = true;
+
+    router.post(route('admin.schedule.copy-previous'), {
+        week_start: activeWeekStart.value,
+    }, {
+        preserveScroll: true,
+        onSuccess: () => {
+            showCopyConfirmModal.value = false;
+            triggerToast('Jadwal minggu ini berhasil disamakan dengan minggu sebelumnya!');
+        },
+        onError: (err) => {
+            triggerToast('Gagal menyamakan jadwal: ' + (Object.values(err)[0] || 'Terjadi kesalahan'));
+        },
+        onFinish: () => {
+            isBulkProcessing.value = false;
+        },
+    });
+};
+
 const exportScheduleExcel = () => {
     try {
         const start = props.currentStart || (weekDates.value[0] ? weekDates.value[0].date : '');
@@ -254,6 +307,12 @@ const exportScheduleExcel = () => {
                     <span class="text-xs font-semibold px-2.5 py-1 bg-blue-50 text-blue-700 rounded-md">
                         {{ weekOffset === 0 ? 'Minggu ini' : (weekOffset > 0 ? `+${weekOffset} minggu` : `${weekOffset} minggu`) }}
                     </span>
+                    <button @click="showCopyConfirmModal = true"
+                        class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors shadow-2xs active:scale-95"
+                        title="Salin semua jadwal karyawan dari minggu sebelumnya ke minggu yang sedang tampil">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+                        <span>Samakan Minggu Lalu</span>
+                    </button>
                 </div>
                 
                 <div class="flex flex-wrap items-center gap-2">
@@ -304,6 +363,7 @@ const exportScheduleExcel = () => {
                         <thead class="bg-slate-50 border-b border-slate-100 text-[11px] text-slate-500">
                             <tr>
                                 <th class="px-6 py-4 font-semibold w-64 min-w-[220px]">Karyawan (ID / Username)</th>
+                                <th class="px-3 py-4 font-semibold text-center w-36 min-w-[130px]">Atur Seminggu</th>
                                 <th v-for="day in weekDates" :key="day.date" class="px-2 py-4 font-semibold text-center w-28 min-w-[105px]">
                                     <div class="flex flex-col items-center">
                                         <span>{{ day.name }}</span>
@@ -325,6 +385,14 @@ const exportScheduleExcel = () => {
                                         </div>
                                     </div>
                                 </td>
+                                <td class="px-3 py-4 text-center">
+                                    <select value="" @change="onBulkEmployeeShift(emp, $event)"
+                                        class="w-full min-w-[115px] border border-slate-200 bg-slate-50 hover:bg-white text-slate-700 rounded-lg pl-2.5 pr-7 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer transition-colors shadow-2xs"
+                                        :title="`Atur shift ${emp.name} untuk seluruh minggu ini`">
+                                        <option value="" disabled>Set semua...</option>
+                                        <option v-for="s in shifts" :key="s" :value="s">{{ s }}</option>
+                                    </select>
+                                </td>
                                 <td v-for="(day, index) in weekDates" :key="day.fullDate || index" class="px-2 py-4">
                                     <select :value="getEmployeeShift(emp, day, index)" 
                                         @change="onShiftChange(emp.id, day.fullDate, $event.target.value, index)"
@@ -335,7 +403,7 @@ const exportScheduleExcel = () => {
                                 </td>
                             </tr>
                             <tr v-if="filteredEmployees.length === 0">
-                                <td :colspan="weekDates.length + 1" class="px-6 py-12 text-center text-slate-400 text-xs">
+                                <td :colspan="weekDates.length + 2" class="px-6 py-12 text-center text-slate-400 text-xs">
                                     Tidak ada data penugasan karyawan yang sesuai dengan kriteria pencarian.
                                 </td>
                             </tr>
@@ -380,5 +448,26 @@ const exportScheduleExcel = () => {
                 </div>
             </div>
             
+            <!-- Copy Previous Week Confirmation Modal -->
+            <div v-if="showCopyConfirmModal" class="fixed inset-0 z-50 overflow-y-auto p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center min-h-full">
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md my-auto p-5 sm:p-6 text-center">
+                    <div class="w-12 h-12 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto mb-4">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+                    </div>
+                    <h3 class="text-lg font-bold text-slate-900 mb-1">Samakan dengan Minggu Lalu?</h3>
+                    <p class="text-xs text-slate-500 mb-5">
+                        Seluruh jadwal shift karyawan pada minggu <strong class="text-slate-800">{{ currentWeekLabel }}</strong> akan ditimpa sesuai jadwal pada minggu sebelumnya.
+                    </p>
+                    <div class="flex items-center justify-center gap-3">
+                        <button @click="showCopyConfirmModal = false" :disabled="isBulkProcessing" class="px-4 py-2 text-sm font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors">
+                            Batal
+                        </button>
+                        <button @click="executeCopyPreviousWeek" :disabled="isBulkProcessing" class="px-5 py-2 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-lg shadow-sm transition-colors">
+                            {{ isBulkProcessing ? 'Menyalin...' : 'Ya, Samakan' }}
+                        </button>
+                    </div>
+                </div>
+            </div>
+
         </div>
 </template>

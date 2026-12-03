@@ -523,7 +523,7 @@ class AttendanceController extends Controller
             ->whereYear('date', $year)
             ->get();
 
-        $daysPresent = $monthAttendances->filter(fn ($a) => $a->time_in !== null || in_array($a->status, ['Izin', 'Sakit', 'Cuti']))->count();
+        $daysPresent = $this->attendanceService->countPaidDays($monthAttendances);
         $totalPoints = $monthAttendances->sum('points_earned');
         $lateDenda = (float) $monthAttendances->filter(fn ($a) => str_contains($a->status ?? '', 'Terlambat'))->sum('penalty_amount');
 
