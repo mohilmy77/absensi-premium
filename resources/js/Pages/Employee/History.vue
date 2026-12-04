@@ -1,6 +1,7 @@
 <script setup>
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { ref, computed, watch } from 'vue';
+import { isIzinOrSakit, getProofLabel, getProofButtonClass, isPdfUrl } from '../../utils/attendanceProof';
 
 const props = defineProps({
     factory: { type: Object, default: () => ({}) },
@@ -283,10 +284,11 @@ watch(searchQuery, () => {
                             <td class="px-6 py-4 text-center">
                                 <div class="flex items-center justify-center gap-1.5">
                                     <button v-if="rec.photo" @click="openPhotoModal(rec, 'masuk')" 
-                                        class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200/80 rounded-lg transition-colors shadow-2xs"
-                                        title="Lihat foto bukti masuk">
+                                        class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold border rounded-lg transition-colors shadow-2xs"
+                                        :class="getProofButtonClass(rec)"
+                                        :title="`Lihat foto bukti ${getProofLabel(rec).toLowerCase()}`">
                                         <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path></svg>
-                                        <span>Masuk</span>
+                                        <span>{{ getProofLabel(rec) }}</span>
                                     </button>
                                     <button v-if="rec.photoOut" @click="openPhotoModal(rec, 'pulang')" 
                                         class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 rounded-lg transition-colors shadow-2xs"
@@ -362,8 +364,9 @@ watch(searchQuery, () => {
                 <div class="px-5 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50 shrink-0">
                     <div>
                         <h3 class="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
-                            <span>Bukti Foto Presensi {{ selectedPhotoType === 'pulang' ? 'Pulang' : 'Masuk' }}</span>
-                            <span class="bg-emerald-100 text-emerald-700 text-[10px] font-bold px-2 py-0.5 rounded-full">GPS Valid</span>
+                            <span>{{ selectedPhotoType !== 'pulang' && isIzinOrSakit(selectedPhotoRecord) ? `Bukti Lampiran ${getProofLabel(selectedPhotoRecord)}` : `Bukti Foto Presensi ${selectedPhotoType === 'pulang' ? 'Pulang' : 'Masuk'}` }}</span>
+                            <span v-if="selectedPhotoType === 'pulang' || !isIzinOrSakit(selectedPhotoRecord)" class="bg-emerald-100 text-emerald-700 text-[10px] font-bold px-2 py-0.5 rounded-full">GPS Valid</span>
+                            <span v-else class="bg-sky-100 text-sky-700 text-[10px] font-bold px-2 py-0.5 rounded-full">Lampiran {{ getProofLabel(selectedPhotoRecord) }}</span>
                         </h3>
                         <p class="text-xs text-slate-500 mt-0.5">{{ selectedPhotoRecord.name || activeEmployee?.name }} • {{ formatDateIndo(selectedPhotoRecord.date) }}</p>
                     </div>
@@ -377,7 +380,7 @@ watch(searchQuery, () => {
                         <button @click="selectedPhotoType = 'masuk'" 
                             class="flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5"
                             :class="selectedPhotoType === 'masuk' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'">
-                            <span>Foto Masuk ({{ selectedPhotoRecord.timeIn }})</span>
+                            <span>Foto {{ getProofLabel(selectedPhotoRecord) }} ({{ selectedPhotoRecord.timeIn }})</span>
                         </button>
                         <button v-if="selectedPhotoRecord.photoOut" @click="selectedPhotoType = 'pulang'" 
                             class="flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5"
@@ -390,13 +393,24 @@ watch(searchQuery, () => {
                 <div class="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
                     <!-- Photo Display Container -->
                     <div class="rounded-xl overflow-hidden border border-slate-200 bg-slate-900 shadow-inner flex items-center justify-center aspect-4/3 relative max-h-[300px]">
-                        <img v-if="currentModalPhoto" 
-                            :src="currentModalPhoto" 
-                            :alt="`Foto Selfie Presensi`" 
-                            class="w-full h-full object-cover" />
+                        <template v-if="currentModalPhoto">
+                            <iframe v-if="isPdfUrl(currentModalPhoto)"
+                                :src="currentModalPhoto"
+                                class="w-full h-full bg-white"
+                                title="Lampiran PDF"></iframe>
+                            <img v-else
+                                :src="currentModalPhoto"
+                                :alt="`Bukti ${getProofLabel(selectedPhotoRecord)}`"
+                                class="w-full h-full object-contain bg-slate-950" />
+                        </template>
                         <div v-else class="text-slate-400 text-xs text-center p-6">
                             Foto bukti tidak tersedia.
                         </div>
+                    </div>
+                    <div v-if="currentModalPhoto && isPdfUrl(currentModalPhoto)" class="flex justify-end">
+                        <a :href="currentModalPhoto" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-blue-600 hover:text-blue-800 underline">
+                            Buka file PDF di tab baru
+                        </a>
                     </div>
 
                     <!-- Details Metadata -->
@@ -404,7 +418,7 @@ watch(searchQuery, () => {
                         <div class="flex justify-between items-center">
                             <span class="text-slate-500">Waktu & Tanggal:</span>
                             <span class="font-bold text-slate-800 text-right">
-                                {{ currentModalTime }} WITA • {{ formatDateIndo(selectedPhotoRecord.date) }}
+                                {{ currentModalTime !== '-' ? `${currentModalTime} WITA • ` : '' }}{{ formatDateIndo(selectedPhotoRecord.date) }}
                             </span>
                         </div>
                         <div class="flex justify-between items-center">
@@ -416,28 +430,30 @@ watch(searchQuery, () => {
                                 </span>
                             </span>
                         </div>
-                        <div class="flex justify-between items-center">
-                            <span class="text-slate-500">Titik Koordinat:</span>
-                            <div class="flex items-center gap-2">
-                                <template v-if="selectedPhotoRecord.lat && selectedPhotoRecord.lng">
-                                    <span class="font-mono text-slate-700 font-semibold text-[11px] sm:text-xs">{{ Number(selectedPhotoRecord.lat).toFixed(6) }}, {{ Number(selectedPhotoRecord.lng).toFixed(6) }}</span>
-                                    <a :href="`https://maps.google.com/?q=${selectedPhotoRecord.lat},${selectedPhotoRecord.lng}`" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:text-blue-800 text-[11px] font-semibold underline inline-flex items-center gap-1">
-                                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
-                                        Buka Maps
-                                    </a>
-                                </template>
-                                <span v-else-if="props.factory?.latitude && props.factory?.longitude" class="font-mono text-slate-700 font-semibold text-[11px] sm:text-xs">
-                                    {{ Number(props.factory.latitude).toFixed(6) }}, {{ Number(props.factory.longitude).toFixed(6) }}
-                                </span>
-                                <span v-else class="text-slate-400">-</span>
+                        <template v-if="selectedPhotoType === 'pulang' || !isIzinOrSakit(selectedPhotoRecord)">
+                            <div class="flex justify-between items-center">
+                                <span class="text-slate-500">Titik Koordinat:</span>
+                                <div class="flex items-center gap-2">
+                                    <template v-if="selectedPhotoRecord.lat && selectedPhotoRecord.lng">
+                                        <span class="font-mono text-slate-700 font-semibold text-[11px] sm:text-xs">{{ Number(selectedPhotoRecord.lat).toFixed(6) }}, {{ Number(selectedPhotoRecord.lng).toFixed(6) }}</span>
+                                        <a :href="`https://maps.google.com/?q=${selectedPhotoRecord.lat},${selectedPhotoRecord.lng}`" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:text-blue-800 text-[11px] font-semibold underline inline-flex items-center gap-1">
+                                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
+                                            Buka Maps
+                                        </a>
+                                    </template>
+                                    <span v-else-if="props.factory?.latitude && props.factory?.longitude" class="font-mono text-slate-700 font-semibold text-[11px] sm:text-xs">
+                                        {{ Number(props.factory.latitude).toFixed(6) }}, {{ Number(props.factory.longitude).toFixed(6) }}
+                                    </span>
+                                    <span v-else class="text-slate-400">-</span>
+                                </div>
                             </div>
-                        </div>
-                        <div class="flex justify-between items-center">
-                            <span class="text-slate-500">Jarak ke Pabrik:</span>
-                            <span class="font-bold text-emerald-600 text-right">
-                                {{ selectedPhotoRecord.distance ? `${selectedPhotoRecord.distance} meter` : (selectedPhotoRecord.distanceMeters ? `${selectedPhotoRecord.distanceMeters} meter` : 'Terverifikasi dalam radius pabrik') }}
-                            </span>
-                        </div>
+                            <div class="flex justify-between items-center">
+                                <span class="text-slate-500">Jarak ke Pabrik:</span>
+                                <span class="font-bold text-emerald-600 text-right">
+                                    {{ selectedPhotoRecord.distance ? `${selectedPhotoRecord.distance} meter` : (selectedPhotoRecord.distanceMeters ? `${selectedPhotoRecord.distanceMeters} meter` : 'Terverifikasi dalam radius pabrik') }}
+                                </span>
+                            </div>
+                        </template>
                     </div>
                 </div>
 
