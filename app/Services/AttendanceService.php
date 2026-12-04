@@ -342,21 +342,10 @@ class AttendanceService
     }
 
     /**
-     * Count unexcused absent days (Alpa, or Izin/Sakit without attachment).
+     * Count unexcused absent days (Alpa only).
      */
     public function countAbsentDays(Collection $attendances): int
     {
-        return $attendances->filter(function ($a) {
-            $status = (string) ($a->status ?? '');
-            if ($status === 'Alpa') {
-                return true;
-            }
-
-            $isIzinOrSakit = in_array($status, ['Izin', 'Sakit'])
-                || str_contains($status, 'Izin')
-                || str_contains($status, 'Sakit');
-
-            return $isIzinOrSakit && empty($a->photo_in);
-        })->count();
+        return $attendances->filter(fn ($a) => ($a->status ?? '') === 'Alpa')->count();
     }
 }

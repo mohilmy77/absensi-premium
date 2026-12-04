@@ -525,7 +525,7 @@ class AttendanceController extends Controller
 
         $daysPresent = $this->attendanceService->countPaidDays($monthAttendances);
         $totalPoints = $monthAttendances->sum('points_earned');
-        $lateDenda = (float) $monthAttendances->filter(fn ($a) => str_contains($a->status ?? '', 'Terlambat'))->sum('penalty_amount');
+        $attendancePenalties = (float) $monthAttendances->sum('penalty_amount');
 
         $dailyWage = (float) ($user->employeeProfile?->daily_wage ?? 50000.00);
         $basePay = $daysPresent * $dailyWage;
@@ -552,7 +552,7 @@ class AttendanceController extends Controller
         $customPotongan = collect($adjustments)->where('type', 'potongan')->sum('amount');
 
         $rewardBonus = $tierBonus + $customBonus;
-        $penaltiesTotal = $lateDenda + $customPotongan;
+        $penaltiesTotal = $attendancePenalties + $customPotongan;
         $netSalary = max(0, $basePay + $rewardBonus + $customTunjangan - $penaltiesTotal - $customKasbon);
 
         PayrollRecord::updateOrCreate(

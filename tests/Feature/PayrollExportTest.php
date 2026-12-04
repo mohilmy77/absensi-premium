@@ -192,10 +192,10 @@ class PayrollExportTest extends TestCase
         $this->assertGreaterThanOrEqual(150000, $empRecord['tunjangan']);
     }
 
-    public function test_days_absent_only_counts_alpa_and_izin_sakit_without_photo(): void
+    public function test_days_absent_only_counts_alpa(): void
     {
         $admin = User::where('role', 'admin')->first();
-        $employeeWithPhoto = User::find(21); // Kurnia Maatila has photo_in on 2026-11-21
+        $employeeWithPhoto = User::find(21); // Kurnia Maatila has Izin with photo_in on 2026-11-21
 
         $responseView = $this->actingAs($admin)->get(route('admin.payroll', [
             'month' => 11,
@@ -206,14 +206,13 @@ class PayrollExportTest extends TestCase
         $empRecord = collect($records)->firstWhere('id', $employeeWithPhoto->id);
 
         $this->assertNotNull($empRecord);
-        // Kurnia has Izin with photo uploaded on 2026-11-21, so it must not be counted as absent
         $this->assertEquals(0, $empRecord['daysAbsent']);
     }
 
-    public function test_pinjaman_potongan_only_includes_late_penalties_and_manual_potongan(): void
+    public function test_pinjaman_potongan_includes_absence_penalties_and_past_slip_deducts_alpa_daily_wage(): void
     {
         $admin = User::where('role', 'admin')->first();
-        // User 16 (Ramdan Ahmad) has Alpa (100k penalty) & Izin without photo (50k penalty) in 2026-11, and 0 Terlambat
+        // User 16 (Ramdan Ahmad) has 1 Alpa (100k penalty) & 1 Izin without photo (50k penalty) in 2026-11, and 0 Terlambat
         $responseView = $this->actingAs($admin)->get(route('admin.payroll', [
             'month' => 11,
             'year' => 2026,
@@ -223,9 +222,12 @@ class PayrollExportTest extends TestCase
         $ramdan = collect($records)->firstWhere('id', 16);
 
         $this->assertNotNull($ramdan);
-        $this->assertEquals(0.0, $ramdan['pinjamanPotongan']);
-        $this->assertEquals(2, $ramdan['daysAbsent']);
-        $this->assertGreaterThan(0, $ramdan['absentPotongan']);
+        $this->assertEquals(1, $ramdan['daysAbsent']); // Only Alpa counts as daysAbsent
+        $this->assertEquals((float) $ramdan['dailyWage'], (float) $ramdan['absentPotongan']); // Past period: 1 * dailyWage
+        $this->assertEquals(150000.0, (float) $ramdan['pinjamanPotongan']); // Alpa (100k) + Izin no attachment (50k)
+        $this->assertNotEmpty($ramdan['autoDeductions']);
+        $this->assertContains('Potongan Alpa', array_column($ramdan['autoDeductions'], 'title'));
+        $this->assertContains('Potongan Izin Tanpa Lampiran', array_column($ramdan['autoDeductions'], 'title'));
     }
 
     public function test_employee_cannot_clock_in_when_admin_already_recorded_absence(): void
@@ -363,7 +365,7 @@ class PayrollExportTest extends TestCase
         $this->assertNotNull($attSakit);
         $this->assertEquals(30000.0, (float) $attSakit->penalty_amount);
 
-        // Verify Payroll reflects the distinct Izin vs Sakit penalty amounts in absentPotongan
+        // Verify Payroll puts Alpa, Izin, and Sakit penalties into pinjamanPotongan, while current period absentPotongan stays 0
         $payrollResp = $this->actingAs($admin)->get(route('admin.payroll', [
             'month' => 12,
             'year' => 2026,
@@ -371,7 +373,8 @@ class PayrollExportTest extends TestCase
         $payrollResp->assertOk();
         $empPayroll = collect($payrollResp->viewData('page')['props']['records'])->firstWhere('id', $employee->id);
         $this->assertNotNull($empPayroll);
-        $this->assertGreaterThanOrEqual(125000 + 75000 + 30000, $empPayroll['absentPotongan']);
+        $this->assertEquals(0.0, (float) $empPayroll['absentPotongan']);
+        $this->assertGreaterThanOrEqual(125000 + 75000 + 30000, $empPayroll['pinjamanPotongan']);
     }
 
     public function test_izin_with_and_without_attachment_payroll_rules(): void
@@ -436,9 +439,10 @@ class PayrollExportTest extends TestCase
         $empRec = collect($payrollResp->viewData('page')['props']['records'])->firstWhere('id', $emp->id);
         $this->assertNotNull($empRec);
         $this->assertEquals(1, $empRec['daysPresent']); // Only d2 (with attachment) counts as paid
-        $this->assertEquals(1, $empRec['daysAbsent']); // Only d1 (without attachment) counts as absent
+        $this->assertEquals(0, $empRec['daysAbsent']); // Izin without attachment no longer counts as Alpa/Absen
         $this->assertEquals(60000.0, (float) $empRec['basePay']);
-        $this->assertEquals(45000.0, (float) $empRec['absentPotongan']);
+        $this->assertEquals(0.0, (float) $empRec['absentPotongan']); // Current period Slip Gaji Sementara does not apply Alpa daily wage deduction
+        $this->assertEquals(45000.0, (float) $empRec['pinjamanPotongan']); // Izin without attachment penalty goes to Pinjaman/Potongan
         $this->assertEquals(15000.0, (float) $empRec['totalGajiDiterima']); // 60000 - 45000
     }
 

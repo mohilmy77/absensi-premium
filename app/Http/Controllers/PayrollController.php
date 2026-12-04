@@ -9,7 +9,6 @@ use App\Services\AttendanceService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
@@ -88,9 +87,9 @@ class PayrollController extends Controller
         $customKasbon = collect($adjustments)->where('type', 'kasbon')->sum('amount');
         $customPotongan = collect($adjustments)->where('type', 'potongan')->sum('amount');
 
-        $lateDenda = (float) $monthAttendances->filter(fn ($a) => str_contains($a->status ?? '', 'Terlambat'))->sum('penalty_amount');
+        $attendancePenalties = (float) $monthAttendances->sum('penalty_amount');
         $totalBonus = $bonus + $customBonus;
-        $totalPenalties = $lateDenda + $customPotongan;
+        $totalPenalties = $attendancePenalties + $customPotongan;
         $net = max(0, $base + $totalBonus + $customTunjangan - $totalPenalties - $customKasbon);
 
         if ($payroll->status === 'Draft') {
@@ -123,7 +122,6 @@ class PayrollController extends Controller
         $year = $request->integer('year', $now->year);
         $daysInMonth = Carbon::create($year, $month, 1)->daysInMonth;
         $isCurrentPeriod = $year > $now->year || ($year === $now->year && $month >= $now->month);
-        $isCurrentPeriod = $year > $now->year || ($year === $now->year && $month >= $now->month);
 
         $employees = User::where('role', 'karyawan')
             ->with(['employeeProfile', 'payrollRecords' => function ($q) use ($month, $year) {
@@ -145,8 +143,36 @@ class PayrollController extends Controller
             $days = $this->attendanceService->countPaidDays($monthAttendances);
             $daysAbsent = $this->attendanceService->countAbsentDays($monthAttendances);
             $pts = $monthAttendances->sum('points_earned');
-            $lateDenda = (float) $monthAttendances->filter(fn ($a) => str_contains($a->status ?? '', 'Terlambat'))->sum('penalty_amount');
+            $attendancePenalties = (float) $monthAttendances->sum('penalty_amount');
             $base = $days * $dailyWage;
+
+            $autoDeductions = $monthAttendances
+                ->filter(fn ($a) => (float) ($a->penalty_amount ?? 0) > 0)
+                ->sortBy('date')
+                ->map(function ($a) {
+                    $status = (string) ($a->status ?? '');
+                    if ($status === 'Alpa') {
+                        $title = 'Potongan Alpa';
+                    } elseif (str_contains($status, 'Izin')) {
+                        $title = empty($a->photo_in) ? 'Potongan Izin Tanpa Lampiran' : 'Potongan Izin';
+                    } elseif (str_contains($status, 'Sakit')) {
+                        $title = empty($a->photo_in) ? 'Potongan Sakit Tanpa Lampiran' : 'Potongan Sakit Ada Lampiran';
+                    } elseif (str_contains($status, 'Terlambat')) {
+                        $title = "Denda {$status}";
+                    } else {
+                        $title = $status !== '' ? "Potongan {$status}" : 'Potongan Absensi';
+                    }
+
+                    return [
+                        'id' => $a->id,
+                        'title' => $title,
+                        'status' => $status,
+                        'date' => $a->date ? $a->date->toDateString() : '',
+                        'amount' => (float) $a->penalty_amount,
+                    ];
+                })
+                ->values()
+                ->all();
 
             $tierBonus = 0.00;
             if ($pts >= 900) {
@@ -158,9 +184,9 @@ class PayrollController extends Controller
             }
 
             if (! $payroll) {
-                $net = max(0, $base + $tierBonus - $lateDenda);
-                $absentPotongan = $this->calculateAbsencePotongan($monthAttendances);
-                $pinjamanPotongan = $lateDenda;
+                $net = max(0, $base + $tierBonus - $attendancePenalties);
+                $absentPotongan = $isCurrentPeriod ? 0.00 : (float) ($daysAbsent * $dailyWage);
+                $pinjamanPotongan = $attendancePenalties;
                 $slipBasePay = $isCurrentPeriod ? $base : $monthlyBaseSalary;
                 $jumlahGaji = (float) ($slipBasePay + $tierBonus);
                 $jumlahPotongan = (float) ($absentPotongan + $pinjamanPotongan);
@@ -186,12 +212,13 @@ class PayrollController extends Controller
                     'jumlahGaji' => $jumlahGaji,
                     'kasbon' => 0.00,
                     'pinjamanPotongan' => $pinjamanPotongan,
-                    'penaltiesTotal' => $lateDenda,
+                    'penaltiesTotal' => $attendancePenalties,
                     'jumlahPotongan' => $jumlahPotongan,
                     'totalGajiDiterima' => $totalGajiDiterima,
                     'netSalary' => $net,
                     'status' => 'Draft',
                     'adjustments' => [],
+                    'autoDeductions' => $autoDeductions,
                 ];
             }
 
@@ -202,10 +229,10 @@ class PayrollController extends Controller
             $customPotongan = collect($adjustments)->where('type', 'potongan')->sum('amount');
 
             $totalBonus = $tierBonus + $customBonus;
-            $totalPenalties = $lateDenda + $customPotongan;
+            $totalPenalties = $attendancePenalties + $customPotongan;
             $net = max(0, $base + $totalBonus + $customTunjangan - $totalPenalties - $customKasbon);
 
-            $absentPotongan = $this->calculateAbsencePotongan($monthAttendances);
+            $absentPotongan = $isCurrentPeriod ? 0.00 : (float) ($daysAbsent * $dailyWage);
             $pinjamanPotongan = (float) $totalPenalties;
             $slipBasePay = $isCurrentPeriod ? $base : $monthlyBaseSalary;
             $jumlahGaji = (float) ($slipBasePay + $customTunjangan + $totalBonus);
@@ -249,6 +276,7 @@ class PayrollController extends Controller
                 'netSalary' => (float) $payroll->net_salary,
                 'status' => $payroll->status,
                 'adjustments' => $adjustments,
+                'autoDeductions' => $autoDeductions,
             ];
         });
 
@@ -348,8 +376,36 @@ class PayrollController extends Controller
             $days = $this->attendanceService->countPaidDays($monthAttendances);
             $daysAbsent = $this->attendanceService->countAbsentDays($monthAttendances);
             $pts = $monthAttendances->sum('points_earned');
-            $lateDenda = (float) $monthAttendances->filter(fn ($a) => str_contains($a->status ?? '', 'Terlambat'))->sum('penalty_amount');
+            $attendancePenalties = (float) $monthAttendances->sum('penalty_amount');
             $base = $days * $dailyWage;
+
+            $autoDeductions = $monthAttendances
+                ->filter(fn ($a) => (float) ($a->penalty_amount ?? 0) > 0)
+                ->sortBy('date')
+                ->map(function ($a) {
+                    $status = (string) ($a->status ?? '');
+                    if ($status === 'Alpa') {
+                        $title = 'Potongan Alpa';
+                    } elseif (str_contains($status, 'Izin')) {
+                        $title = empty($a->photo_in) ? 'Potongan Izin Tanpa Lampiran' : 'Potongan Izin';
+                    } elseif (str_contains($status, 'Sakit')) {
+                        $title = empty($a->photo_in) ? 'Potongan Sakit Tanpa Lampiran' : 'Potongan Sakit Ada Lampiran';
+                    } elseif (str_contains($status, 'Terlambat')) {
+                        $title = "Denda {$status}";
+                    } else {
+                        $title = $status !== '' ? "Potongan {$status}" : 'Potongan Absensi';
+                    }
+
+                    return [
+                        'id' => $a->id,
+                        'title' => $title,
+                        'status' => $status,
+                        'date' => $a->date ? $a->date->toDateString() : '',
+                        'amount' => (float) $a->penalty_amount,
+                    ];
+                })
+                ->values()
+                ->all();
 
             $tierBonus = 0.00;
             if ($pts >= 900) {
@@ -366,8 +422,8 @@ class PayrollController extends Controller
             $customKasbon = collect($adjustments)->where('type', 'kasbon')->sum('amount');
             $customPotongan = collect($adjustments)->where('type', 'potongan')->sum('amount');
 
-            $penalties = $lateDenda + $customPotongan;
-            $absentPotongan = $this->calculateAbsencePotongan($monthAttendances);
+            $penalties = $attendancePenalties + $customPotongan;
+            $absentPotongan = $isCurrentPeriod ? 0.00 : (float) ($daysAbsent * $dailyWage);
             $bonus = $tierBonus + $customBonus;
             $slipBasePay = $isCurrentPeriod ? $base : $monthlyBaseSalary;
             $net = max(0, $slipBasePay + $bonus + $customTunjangan - $absentPotongan - $penalties - $customKasbon);
@@ -537,7 +593,7 @@ class PayrollController extends Controller
 
         $days = $this->attendanceService->countPaidDays($monthAttendances);
         $pts = $monthAttendances->sum('points_earned');
-        $lateDenda = (float) $monthAttendances->filter(fn ($a) => str_contains($a->status ?? '', 'Terlambat'))->sum('penalty_amount');
+        $attendancePenalties = (float) $monthAttendances->sum('penalty_amount');
         $basePay = $days * $dailyWage;
 
         $tierBonus = 0.00;
@@ -555,7 +611,7 @@ class PayrollController extends Controller
             'type' => $validated['type'],
             'title' => $validated['title'],
             'amount' => (float) $validated['amount'],
-            'date' => now()->toDateString(),
+            'date' => Carbon::now('Asia/Makassar')->toDateString(),
         ];
         $currentAdjustments[] = $newAdj;
 
@@ -565,7 +621,7 @@ class PayrollController extends Controller
         $customPotongan = collect($currentAdjustments)->where('type', 'potongan')->sum('amount');
 
         $totalBonus = $tierBonus + $customBonus;
-        $totalPenalties = $lateDenda + $customPotongan;
+        $totalPenalties = $attendancePenalties + $customPotongan;
         $netSalary = max(0, $basePay + $totalBonus + $customTunjangan - $totalPenalties - $customKasbon);
 
         $payroll->update([
@@ -605,7 +661,7 @@ class PayrollController extends Controller
 
         $days = $this->attendanceService->countPaidDays($monthAttendances);
         $pts = $monthAttendances->sum('points_earned');
-        $lateDenda = (float) $monthAttendances->filter(fn ($a) => str_contains($a->status ?? '', 'Terlambat'))->sum('penalty_amount');
+        $attendancePenalties = (float) $monthAttendances->sum('penalty_amount');
         $basePay = $days * $dailyWage;
 
         $tierBonus = 0.00;
@@ -628,7 +684,7 @@ class PayrollController extends Controller
         $customPotongan = collect($currentAdjustments)->where('type', 'potongan')->sum('amount');
 
         $totalBonus = $tierBonus + $customBonus;
-        $totalPenalties = $lateDenda + $customPotongan;
+        $totalPenalties = $attendancePenalties + $customPotongan;
         $netSalary = max(0, $basePay + $totalBonus + $customTunjangan - $totalPenalties - $customKasbon);
 
         $payroll->update([
@@ -653,7 +709,6 @@ class PayrollController extends Controller
         $month = $request->integer('month', $now->month);
         $year = $request->integer('year', $now->year);
         $daysInMonth = Carbon::create($year, $month, 1)->daysInMonth;
-        $isCurrentPeriod = $year > $now->year || ($year === $now->year && $month >= $now->month);
         $isCurrentPeriod = $year > $now->year || ($year === $now->year && $month >= $now->month);
 
         $monthNamesUpper = [
@@ -749,27 +804,6 @@ class PayrollController extends Controller
     }
 
     /**
-     * Sum configured absence penalties stored on Alpa, Izin, Sakit, and Cuti attendance rows.
-     *
-     * @param  Collection<int, Attendance>  $monthAttendances
-     */
-    private function calculateAbsencePotongan(Collection $monthAttendances): float
-    {
-        return (float) $monthAttendances
-            ->filter(function ($a) {
-                $status = $a->status ?? '';
-                if ($status === '' || str_contains($status, 'Terlambat')) {
-                    return false;
-                }
-
-                return in_array($status, ['Alpa', 'Izin', 'Sakit', 'Cuti'])
-                    || str_contains($status, 'Izin')
-                    || str_contains($status, 'Sakit');
-            })
-            ->sum('penalty_amount');
-    }
-
-    /**
      * Compute payslip values matching adminView / Slip Gaji modal rules.
      *
      * @return array<string, mixed>
@@ -795,7 +829,7 @@ class PayrollController extends Controller
         $daysAbsent = $this->attendanceService->countAbsentDays($monthAttendances);
 
         $totalPoints = (int) $monthAttendances->sum('points_earned');
-        $lateDenda = (float) $monthAttendances->filter(fn ($a) => str_contains($a->status ?? '', 'Terlambat'))->sum('penalty_amount');
+        $attendancePenalties = (float) $monthAttendances->sum('penalty_amount');
         $base = $daysPresent * $dailyWage;
 
         $tierBonus = 0.00;
@@ -817,9 +851,9 @@ class PayrollController extends Controller
         $slipBasePay = $isActive ? ($isCurrentPeriod ? $base : $monthlyBaseSalary) : 0.00;
         $tunjangan = $isActive ? $customTunjangan : 0.00;
         $reward = $isActive ? ($tierBonus + $customBonus) : 0.00;
-        $absentPotongan = $isActive ? $this->calculateAbsencePotongan($monthAttendances) : 0.00;
+        $absentPotongan = ($isActive && ! $isCurrentPeriod) ? (float) ($daysAbsent * $dailyWage) : 0.00;
         $kasbon = $isActive ? $customKasbon : 0.00;
-        $pinjamanPotongan = $isActive ? (float) ($lateDenda + $customPotongan) : 0.00;
+        $pinjamanPotongan = $isActive ? (float) ($attendancePenalties + $customPotongan) : 0.00;
 
         return [
             'name' => $emp->name,
@@ -1033,10 +1067,10 @@ class PayrollController extends Controller
 
         $dedStartRow = $curRow;
 
-        // Absen
+        // Absen (only on final/past Slip Gaji, for Alpa days)
         $sheet->setCellValue($colLbl.$curRow, 'Absen');
         $sheet->getStyle($colLbl.$curRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
-        if ($data['daysAbsent'] > 0) {
+        if (! $isCurrentPeriod && $data['daysAbsent'] > 0) {
             $sheet->setCellValue($colVal.$curRow, $data['daysAbsent'].' HARI');
             $sheet->getStyle($colVal.$curRow)->getFont()->setSize(9)->setBold(false)->getColor()->setARGB('FF64748B');
             $sheet->getStyle($colVal.$curRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);

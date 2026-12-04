@@ -207,7 +207,7 @@ const employees = computed(() => {
         const total = isActive ? Math.max(0, grossSalary + reward + tunjangan - kasbon - deduction) : 0;
 
         const deductionsDetail = [
-            ...(attendanceDenda > 0 ? [{ reason: 'Denda Keterlambatan Absensi', amount: attendanceDenda }] : []),
+            ...(attendanceDenda > 0 ? [{ reason: 'Denda / Potongan Absensi', amount: attendanceDenda }] : []),
             ...adjustmentsList.filter(a => a.type === 'potongan').map(a => ({ reason: a.title, amount: Number(a.amount) || 0 }))
         ];
         const kasbonDetail = adjustmentsList.filter(a => a.type === 'kasbon').map(a => ({ reason: a.title, amount: Number(a.amount) || 0 }));
@@ -235,11 +235,11 @@ const employees = computed(() => {
             kasbon,
             deduction,
             pinjamanPotongan: rec.pinjamanPotongan ?? deduction,
-            absentPotongan: rec.absentPotongan ?? ((rec.daysAbsent ?? 0) * (rec.dailyWage ?? 50000)),
+            absentPotongan: rec.absentPotongan ?? (isCurrentPeriod.value ? 0 : ((rec.daysAbsent ?? 0) * (rec.dailyWage ?? 50000))),
             jumlahGaji: rec.jumlahGaji,
             jumlahPotongan: rec.jumlahPotongan,
             totalGajiDiterima: isActive
-                ? Number(rec.totalGajiDiterima ?? Math.max(0, (isCurrentPeriod.value ? grossSalary : (rec.monthlyBaseSalary ?? ((rec.dailyWage ?? 50000) * lastDayOfActiveMonth.value))) + tunjangan + reward - (rec.absentPotongan ?? ((rec.daysAbsent ?? 0) * (rec.dailyWage ?? 50000))) - kasbon - deduction))
+                ? Number(rec.totalGajiDiterima ?? Math.max(0, (isCurrentPeriod.value ? grossSalary : (rec.monthlyBaseSalary ?? ((rec.dailyWage ?? 50000) * lastDayOfActiveMonth.value))) + tunjangan + reward - (rec.absentPotongan ?? (isCurrentPeriod.value ? 0 : ((rec.daysAbsent ?? 0) * (rec.dailyWage ?? 50000)))) - kasbon - deduction))
                 : 0,
             total,
             status: rec.status ?? 'Draft',
@@ -247,6 +247,7 @@ const employees = computed(() => {
             kasbonDetail,
             tunjanganDetail,
             adjustments: adjustmentsList,
+            autoDeductions: rec.autoDeductions || [],
         };
     });
 });
@@ -340,6 +341,15 @@ const formatNumber = (val) => {
     return Number(val || 0).toLocaleString('id-ID');
 };
 
+const formatShortDateIndo = (dateStr) => {
+    if (!dateStr) return '-';
+    const parts = String(dateStr).split('-');
+    if (parts.length !== 3) return dateStr;
+    const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    const mName = shortMonths[parseInt(parts[1], 10) - 1] || parts[1];
+    return `${parts[2]} ${mName} ${parts[0]}`;
+};
+
 const slipGajiPokok = computed(() => {
     if (!selectedEmployee.value) return 0;
     if (isCurrentPeriod.value) {
@@ -385,6 +395,7 @@ const slipAbsenPotongan = computed(() => {
     if (selectedEmployee.value.absentPotongan !== undefined) {
         return Number(selectedEmployee.value.absentPotongan) || 0;
     }
+    if (isCurrentPeriod.value) return 0;
     const dailyWage = Number(selectedEmployee.value.dailyWage) || 50000;
     return slipAbsenDays.value * dailyWage;
 });
@@ -926,7 +937,7 @@ const exportSlipsExcel = () => {
                         
                         <div class="flex justify-between items-center text-slate-700">
                             <span class="font-medium text-slate-600">Absen</span>
-                            <span v-if="slipAbsenDays > 0" class="text-slate-400 font-normal text-[11px] ml-auto mr-12">{{ slipAbsenDays }} HARI</span>
+                            <span v-if="!isCurrentPeriod && slipAbsenDays > 0" class="text-slate-400 font-normal text-[11px] ml-auto mr-12">{{ slipAbsenDays }} HARI</span>
                             <span :class="slipAbsenPotongan > 0 ? 'text-rose-600 font-medium' : 'text-slate-900'">
                                 {{ slipAbsenPotongan > 0 ? formatNumber(slipAbsenPotongan) : '-' }}
                             </span>
@@ -1082,6 +1093,23 @@ const exportSlipsExcel = () => {
                 </div>
 
                 <div class="overflow-y-auto flex-1 space-y-4 pr-1">
+                    <!-- Automatic Attendance Deductions Section -->
+                    <div class="space-y-2">
+                        <p class="text-xs font-semibold text-slate-700">Potongan:</p>
+                        <div v-if="selectedEmployee.autoDeductions && selectedEmployee.autoDeductions.length > 0" class="space-y-2 max-h-40 overflow-y-auto pr-1">
+                            <div v-for="ded in selectedEmployee.autoDeductions" :key="`auto-${ded.id}`" class="flex items-center justify-between p-2.5 rounded-lg border border-rose-200 bg-rose-50/60 text-xs text-rose-800">
+                                <div>
+                                    <span class="font-bold">{{ ded.title }}</span>
+                                    <span class="text-[10px] ml-1.5 opacity-80">(- Rp {{ Number(ded.amount || 0).toLocaleString('id-ID') }})</span>
+                                    <p class="text-[10px] text-rose-600/90 mt-0.5">Tanggal: {{ formatShortDateIndo(ded.date) }}</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div v-else class="p-2.5 rounded-lg border border-slate-100 bg-slate-50 text-[11px] text-slate-400 italic">
+                            Tidak ada potongan otomatis pada periode ini.
+                        </div>
+                    </div>
+
                     <!-- Existing Adjustments List -->
                     <div v-if="selectedEmployee.adjustments && selectedEmployee.adjustments.length > 0" class="space-y-2 max-h-40 overflow-y-auto pr-1">
                         <p class="text-xs font-semibold text-slate-700">Penyesuaian Aktif:</p>
@@ -1089,6 +1117,7 @@ const exportSlipsExcel = () => {
                             <div>
                                 <span class="font-bold">{{ adj.title }}</span>
                                 <span class="text-[10px] ml-1.5 opacity-70">({{ ['bonus', 'tunjangan'].includes(adj.type) ? '+' : '-' }} Rp {{ (Number(adj.amount) || 0).toLocaleString('id-ID') }})</span>
+                                <p class="text-[10px] opacity-75 mt-0.5">Diinput: {{ formatShortDateIndo(adj.date) }}</p>
                             </div>
                             <button @click="removeAdjustment(selectedEmployee.id, adj.id)" class="text-slate-400 hover:text-rose-600 p-1" title="Hapus Penyesuaian">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
