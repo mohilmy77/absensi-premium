@@ -1140,7 +1140,7 @@ const exportSlipsExcel = () => {
                             </div>
                             <div>
                                 <label class="text-[11px] font-semibold text-slate-600 block mb-1">Jumlah (Rp)</label>
-                                <input v-model="adjustmentForm.amount" type="number" step="10000" class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:ring-1 focus:ring-blue-500 outline-none" placeholder="50000" />
+                                <input v-model="adjustmentForm.amount" type="number" min="1" step="1" class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:ring-1 focus:ring-blue-500 outline-none" placeholder="50000" />
                             </div>
                         </div>
 
