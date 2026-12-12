@@ -316,11 +316,13 @@ const filteredAttendances = computed(() => {
                                             'bg-emerald-50 text-emerald-600 border-emerald-100': att.status === 'Tepat waktu',
                                             'bg-amber-50 text-amber-600 border-amber-100': att.status === 'Terlambat',
                                             'bg-sky-50 text-sky-600 border-sky-100': att.status.includes('Izin'),
+                                            'bg-violet-50 text-violet-700 border-violet-200': att.status === 'Rotasi Shift',
                                             'bg-rose-50 text-rose-600 border-rose-100': att.status === 'Alpa',
                                         }">
                                         <svg v-if="att.status === 'Tepat waktu'" class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"></path></svg>
                                         <svg v-if="att.status === 'Terlambat'" class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                                         <svg v-if="att.status.includes('Izin')" class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4"></path></svg>
+                                        <svg v-if="att.status === 'Rotasi Shift'" class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
                                         {{ att.status }}
                                     </span>
                                 </td>

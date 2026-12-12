@@ -137,13 +137,13 @@ class ManualAttendanceController extends Controller
     }
 
     /**
-     * Store manual attendance record (Masuk, Sakit, Izin, Alpa).
+     * Store manual attendance record (Masuk, Sakit, Izin, Alpa, Rotasi Shift).
      */
     public function store(Request $request): RedirectResponse
     {
         $request->validate([
             'user_id' => ['required', 'exists:users,id'],
-            'status' => ['required', 'string', 'in:Masuk,Sakit,Izin,Alpa'],
+            'status' => ['required', 'string', 'in:Masuk,Sakit,Izin,Alpa,Rotasi Shift'],
             'date' => ['required', 'date'],
             'time_in' => ['required_if:status,Masuk', 'nullable', 'date_format:H:i'],
             'notes' => ['nullable', 'string', 'max:500'],
@@ -216,6 +216,10 @@ class ManualAttendanceController extends Controller
             $penalty = $hasAttachment
                 ? (float) ($factory->izin_sakit_with_attachment_penalty ?? 0.00)
                 : (float) ($factory->sakit_no_attachment_penalty ?? 50000.00);
+        } elseif ($status === 'Rotasi Shift') {
+            $penalty = 0.00;
+            $points = 0;
+            $note = $note ?: 'Rotasi shift (istirahat transisi ke shift berikutnya)';
         }
 
         Attendance::create([

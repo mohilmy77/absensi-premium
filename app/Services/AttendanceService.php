@@ -322,7 +322,7 @@ class AttendanceService
         }
 
         $status = (string) ($attendance->status ?? '');
-        if ($status === 'Sakit' || $status === 'Cuti' || str_contains($status, 'Sakit')) {
+        if ($status === 'Sakit' || $status === 'Cuti' || $status === 'Rotasi Shift' || str_contains($status, 'Sakit')) {
             return true;
         }
 

@@ -37,7 +37,8 @@ class AdminDashboardController extends Controller
         $tepatWaktuCount = $todayAttendances->filter(fn ($a) => str_contains($a->status, 'Tepat waktu'))->count();
         $terlambatCount = $todayAttendances->filter(fn ($a) => str_contains($a->status, 'Terlambat'))->count();
         $izinSakitCount = $todayAttendances->filter(fn ($a) => in_array($a->status, ['Izin', 'Sakit']))->count();
-        $alpaCount = max(0, $activeEmployees - $hadirCount - $izinSakitCount);
+        $rotasiShiftCount = $todayAttendances->filter(fn ($a) => $a->status === 'Rotasi Shift')->count();
+        $alpaCount = max(0, $activeEmployees - $hadirCount - $izinSakitCount - $rotasiShiftCount);
 
         // Audit records for today
         $auditRecords = $todayAttendances->map(function ($att) {
@@ -217,7 +218,7 @@ class AdminDashboardController extends Controller
                 } else {
                     $text = "Pencatatan status {$att->status} untuk {$att->user->name}";
                     $timeStr = $att->created_at ? $att->created_at->setTimezone('Asia/Makassar')->format('H:i') : '-';
-                    $type = in_array($att->status, ['Izin', 'Sakit']) ? 'info' : 'danger';
+                    $type = in_array($att->status, ['Izin', 'Sakit', 'Rotasi Shift']) ? 'info' : 'danger';
                 }
 
                 return [

@@ -245,4 +245,17 @@ class AttendanceServiceTest extends TestCase
         $this->assertEquals(1, $resPenalty['points']);
         $this->assertEquals(40000.00, $resPenalty['penalty']);
     }
+
+    public function test_rotasi_shift_counts_as_paid_day_and_not_absent(): void
+    {
+        $rotasi = (object) [
+            'status' => 'Rotasi Shift',
+            'time_in' => null,
+            'photo_in' => null,
+        ];
+
+        $this->assertTrue($this->service->isPaidAttendanceDay($rotasi));
+        $this->assertSame(1, $this->service->countPaidDays(collect([$rotasi])));
+        $this->assertSame(0, $this->service->countAbsentDays(collect([$rotasi])));
+    }
 }

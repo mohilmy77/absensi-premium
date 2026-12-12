@@ -197,9 +197,13 @@ class AttendanceController extends Controller
             ->whereDate('date', $targetDate)
             ->first();
 
-        if ($existing && in_array($existing->status, ['Sakit', 'Izin', 'Alpa', 'Cuti'])) {
+        if ($existing && in_array($existing->status, ['Sakit', 'Izin', 'Alpa', 'Cuti', 'Rotasi Shift'])) {
+            $blockedMessage = $existing->status === 'Rotasi Shift'
+                ? 'Anda tercatat Rotasi Shift untuk hari ini sehingga tidak perlu melakukan absensi pada shift hari ini. Anda dapat absen kembali pada jadwal shift berikutnya (termasuk Shift 3 pukul 00:00 mulai malam ini).'
+                : "Anda sudah tercatat {$existing->status} oleh admin hari ini, sehingga tidak dapat melakukan absensi hari ini. Silakan absen kembali di hari berikutnya.";
+
             return back()->withErrors([
-                'message' => "Anda sudah tercatat {$existing->status} oleh admin hari ini, sehingga tidak dapat melakukan absensi hari ini. Silakan absen kembali di hari berikutnya.",
+                'message' => $blockedMessage,
             ]);
         }
 
@@ -339,9 +343,13 @@ class AttendanceController extends Controller
                 ->whereDate('date', $today)
                 ->first();
 
-            if ($todayAtt && in_array($todayAtt->status, ['Sakit', 'Izin', 'Alpa', 'Cuti'])) {
+            if ($todayAtt && in_array($todayAtt->status, ['Sakit', 'Izin', 'Alpa', 'Cuti', 'Rotasi Shift'])) {
+                $blockedMessage = $todayAtt->status === 'Rotasi Shift'
+                    ? 'Anda tercatat Rotasi Shift untuk hari ini sehingga tidak perlu melakukan absensi pada shift hari ini. Silakan absen kembali pada jadwal shift berikutnya.'
+                    : "Anda sudah tercatat {$todayAtt->status} oleh admin hari ini, sehingga tidak dapat melakukan absensi hari ini. Silakan absen kembali di hari berikutnya.";
+
                 return back()->withErrors([
-                    'message' => "Anda sudah tercatat {$todayAtt->status} oleh admin hari ini, sehingga tidak dapat melakukan absensi hari ini. Silakan absen kembali di hari berikutnya.",
+                    'message' => $blockedMessage,
                 ]);
             }
 

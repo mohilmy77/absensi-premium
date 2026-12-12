@@ -234,7 +234,11 @@ const checkLocation = () => {
     }
 
     if (isMarkedAbsentToday.value) {
-        alert(`Anda sudah tercatat ${todayAttendance.value.status} oleh admin hari ini, sehingga tidak dapat melakukan absensi hari ini. Silakan absen kembali di hari berikutnya.`);
+        if (todayAttendance.value?.status === 'Rotasi Shift') {
+            alert('Anda tercatat Rotasi Shift untuk hari ini sehingga tidak perlu melakukan absensi pada jadwal hari ini. Silakan absen kembali saat jadwal shift berikutnya dibuka.');
+        } else {
+            alert(`Anda sudah tercatat ${todayAttendance.value.status} oleh admin hari ini, sehingga tidak dapat melakukan absensi hari ini. Silakan absen kembali di hari berikutnya.`);
+        }
         return;
     }
 
@@ -468,7 +472,7 @@ const hasCheckedIn = computed(() => {
 });
 
 const isMarkedAbsentToday = computed(() => {
-    return ['Sakit', 'Izin', 'Alpa', 'Cuti'].includes(todayAttendance.value?.status);
+    return ['Sakit', 'Izin', 'Alpa', 'Cuti', 'Rotasi Shift'].includes(todayAttendance.value?.status);
 });
 
 const hasCheckedOut = computed(() => {
@@ -488,7 +492,11 @@ const doClockIn = () => {
         return;
     }
     if (isMarkedAbsentToday.value) {
-        alert(`Anda sudah tercatat ${todayAttendance.value.status} oleh admin hari ini, sehingga tidak dapat melakukan absensi hari ini. Silakan absen kembali di hari berikutnya.`);
+        if (todayAttendance.value?.status === 'Rotasi Shift') {
+            alert('Anda tercatat Rotasi Shift untuk hari ini sehingga tidak perlu melakukan absensi pada jadwal hari ini. Silakan absen kembali saat jadwal shift berikutnya dibuka.');
+        } else {
+            alert(`Anda sudah tercatat ${todayAttendance.value.status} oleh admin hari ini, sehingga tidak dapat melakukan absensi hari ini. Silakan absen kembali di hari berikutnya.`);
+        }
         return;
     }
     if (hasCheckedIn.value) {
@@ -598,12 +606,21 @@ const doClockOut = () => {
                 </div>
             </div>
 
-            <!-- Marked Absent by Admin Banner -->
-            <div v-else-if="isMarkedAbsentToday" class="p-4 sm:p-5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-3.5 shadow-xs">
-                <div class="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center shrink-0 text-amber-700 font-bold text-base">!</div>
+            <!-- Marked Absent / Rotasi Shift by Admin Banner -->
+            <div v-else-if="isMarkedAbsentToday" class="p-4 sm:p-5 rounded-2xl border flex items-start gap-3.5 shadow-xs"
+                :class="todayAttendance.status === 'Rotasi Shift' ? 'bg-violet-50 border-violet-200 text-violet-900' : 'bg-amber-50 border-amber-200 text-amber-900'">
+                <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 font-bold text-base"
+                    :class="todayAttendance.status === 'Rotasi Shift' ? 'bg-violet-100 text-violet-700' : 'bg-amber-100 text-amber-700'">
+                    {{ todayAttendance.status === 'Rotasi Shift' ? '↻' : '!' }}
+                </div>
                 <div>
-                    <h4 class="font-bold text-sm text-amber-900">Status Kehadiran Hari Ini: {{ todayAttendance.status }}</h4>
-                    <p class="text-xs text-amber-800 mt-1 leading-relaxed">
+                    <h4 class="font-bold text-sm" :class="todayAttendance.status === 'Rotasi Shift' ? 'text-violet-900' : 'text-amber-900'">
+                        Status Kehadiran Hari Ini: {{ todayAttendance.status }}
+                    </h4>
+                    <p v-if="todayAttendance.status === 'Rotasi Shift'" class="text-xs text-violet-800 mt-1 leading-relaxed">
+                        Admin telah mencatat status <strong>Rotasi Shift</strong> untuk hari ini sebagai penyesuaian transisi jadwal shift Anda. Gaji hari ini tetap dihitung, Anda tidak perlu absen pada jadwal hari ini, dan silakan absen kembali saat jadwal shift berikutnya dibuka (termasuk Shift 3 pukul 00:00 mulai malam ini).
+                    </p>
+                    <p v-else class="text-xs text-amber-800 mt-1 leading-relaxed">
                         Admin telah mencatat status ketidakhadiran Anda ({{ todayAttendance.status }}) untuk hari ini. Anda tidak dapat melakukan absensi hari ini dan dapat kembali melakukan presensi di hari berikutnya.
                     </p>
                 </div>

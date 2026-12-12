@@ -226,4 +226,88 @@ class ManualAttendanceAndScheduleTest extends TestCase
             ->has('records.data', 2)
         );
     }
+
+    public function test_admin_can_record_rotasi_shift_and_employee_can_checkin_shift3_tonight(): void
+    {
+        $admin = User::where('role', 'admin')->firstOrFail();
+        $factory = FactorySetting::current();
+
+        $emp = User::factory()->create([
+            'nik' => 'ROT-' . substr((string) microtime(true), -6),
+            'role' => 'karyawan',
+            'is_active' => true,
+        ]);
+
+        try {
+            Carbon::setTestNow(Carbon::parse('2026-11-20 08:15:00', 'Asia/Makassar'));
+            $today = '2026-11-20';
+            $tomorrow = '2026-11-21';
+
+            // Today Shift 1, Tomorrow Shift 3 (00:00)
+            ShiftSchedule::create([
+                'user_id' => $emp->id,
+                'date' => $today,
+                'shift_name' => 'Shift 1',
+                'start_time' => '08:00:00',
+                'end_time' => '17:00:00',
+            ]);
+            ShiftSchedule::create([
+                'user_id' => $emp->id,
+                'date' => $tomorrow,
+                'shift_name' => 'Shift 3',
+                'start_time' => '00:00:00',
+                'end_time' => '08:00:00',
+            ]);
+
+            // Before recording Rotasi Shift, employee shows up in today's alpa count on dashboard
+            $beforeDash = $this->actingAs($admin)->get(route('admin.dashboard'));
+            $beforeDash->assertOk();
+            $alpaBefore = $beforeDash->original->getData()['page']['props']['stats']['alpa'];
+
+            // Admin records Rotasi Shift for today
+            $storeResp = $this->actingAs($admin)->post(route('admin.manual.store'), [
+                'user_id' => $emp->id,
+                'status' => 'Rotasi Shift',
+                'date' => $today,
+            ]);
+            $storeResp->assertSessionHasNoErrors();
+
+            $rotasiAtt = Attendance::where('user_id', $emp->id)->whereDate('date', $today)->firstOrFail();
+            $this->assertSame('Rotasi Shift', $rotasiAtt->status);
+            $this->assertNull($rotasiAtt->time_in);
+            $this->assertSame(0, (int) $rotasiAtt->points_earned);
+            $this->assertEquals(0.00, (float) $rotasiAtt->penalty_amount);
+
+            // Dashboard alpa decreases by 1 because Rotasi Shift is not Alpa
+            $afterDash = $this->actingAs($admin)->get(route('admin.dashboard'));
+            $afterDash->assertOk();
+            $alpaAfter = $afterDash->original->getData()['page']['props']['stats']['alpa'];
+            $this->assertSame($alpaBefore - 1, $alpaAfter);
+
+            // Employee cannot clock in for today's shift (08:15 WITA)
+            $blockedResp = $this->actingAs($emp)->post(route('employee.attendance.store'), [
+                'latitude' => (float) $factory->latitude,
+                'longitude' => (float) $factory->longitude,
+                'is_mock' => false,
+                'photo' => 'data:image/jpeg;base64,' . base64_encode('fake-jpg'),
+            ]);
+            $blockedResp->assertSessionHasErrors('message');
+
+            // At 23:40 WITA tonight, employee CAN clock in for tomorrow's Shift 3 (00:00)
+            Carbon::setTestNow(Carbon::parse('2026-11-20 23:40:00', 'Asia/Makassar'));
+            $shift3Resp = $this->actingAs($emp)->post(route('employee.attendance.store'), [
+                'latitude' => (float) $factory->latitude,
+                'longitude' => (float) $factory->longitude,
+                'is_mock' => false,
+                'photo' => 'data:image/jpeg;base64,' . base64_encode('fake-jpg'),
+            ]);
+            $shift3Resp->assertSessionHasNoErrors();
+
+            $tomorrowAtt = Attendance::where('user_id', $emp->id)->whereDate('date', $tomorrow)->firstOrFail();
+            $this->assertSame('Tepat waktu', $tomorrowAtt->status);
+            $this->assertSame('23:40:00', $tomorrowAtt->time_in);
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
 }

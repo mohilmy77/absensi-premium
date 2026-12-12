@@ -145,8 +145,8 @@ const triggerToast = (msg) => {
     }, 3500);
 };
 
-const statuses = ['Tepat waktu', 'Terlambat', 'Sakit', 'Izin disetujui', 'Cuti', 'Alpa'];
-const manualStatuses = ['Masuk', 'Izin', 'Sakit', 'Alpa'];
+const statuses = ['Tepat waktu', 'Terlambat', 'Sakit', 'Izin disetujui', 'Cuti', 'Alpa', 'Rotasi Shift'];
+const manualStatuses = ['Masuk', 'Izin', 'Sakit', 'Alpa', 'Rotasi Shift'];
 
 const getCurrentTimeStr = () => {
     const now = new Date();
@@ -680,11 +680,13 @@ const exportAttendanceExcel = () => {
                                             'bg-amber-50 text-amber-600 border-amber-100': (att.status || '').includes('Terlambat'),
                                             'bg-sky-50 text-sky-600 border-sky-100': (att.status || '').includes('Izin'),
                                             'bg-indigo-50 text-indigo-600 border-indigo-100': (att.status || '').includes('Sakit') || att.status === 'Cuti',
+                                            'bg-violet-50 text-violet-700 border-violet-200': att.status === 'Rotasi Shift',
                                             'bg-rose-50 text-rose-600 border-rose-100': att.status === 'Alpa',
                                         }">
                                         <svg v-if="(att.status || '').includes('Tepat waktu')" class="w-3 h-3 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"></path></svg>
                                         <svg v-if="(att.status || '').includes('Terlambat')" class="w-3 h-3 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                                         <svg v-if="(att.status || '').includes('Izin') || (att.status || '').includes('Sakit')" class="w-3 h-3 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4"></path></svg>
+                                        <svg v-if="att.status === 'Rotasi Shift'" class="w-3 h-3 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
                                         {{ att.status || 'Belum presensi' }}
                                     </span>
                                 </td>
@@ -929,7 +931,7 @@ const exportAttendanceExcel = () => {
                                 <label class="text-xs font-semibold text-slate-600">Status Kehadiran <span class="text-rose-500">*</span></label>
                                 <div class="relative">
                                     <select v-model="form.status" class="w-full appearance-none bg-slate-50 border border-slate-200 rounded-lg pl-3.5 pr-10 py-2 text-sm text-slate-900 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all cursor-pointer">
-                                        <option v-for="stat in manualStatuses" :key="stat" :value="stat">{{ stat === 'Masuk' ? 'Masuk (Hadir)' : stat }}</option>
+                                        <option v-for="stat in manualStatuses" :key="stat" :value="stat">{{ stat === 'Masuk' ? 'Masuk (Hadir)' : (stat === 'Rotasi Shift' ? 'Rotasi Shift (Transisi Shift)' : stat) }}</option>
                                     </select>
                                     <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-400">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
@@ -975,6 +977,11 @@ const exportAttendanceExcel = () => {
                         <div class="p-3 bg-rose-50 border border-rose-100 rounded-lg text-xs text-rose-700 space-y-1" v-if="form.status === 'Alpa'">
                             <p class="font-semibold">Ketentuan Alpa:</p>
                             <p>Gaji hari itu tidak dihitung (upah hangus) dan dikenakan <strong>potongan denda Rp {{ Number(props.factory?.alpa_penalty_amount ?? 100000).toLocaleString('id-ID') }}</strong>. Poin: 0.</p>
+                        </div>
+
+                        <div class="p-3 bg-violet-50 border border-violet-200 rounded-lg text-xs text-violet-800 space-y-1" v-if="form.status === 'Rotasi Shift'">
+                            <p class="font-semibold">Ketentuan Rotasi Shift:</p>
+                            <p>Digunakan saat karyawan diberi waktu istirahat transisi sebelum masuk ke shift berikutnya (misalnya besok masuk Shift 3 pukul 00:00). <strong>Gaji hari ini tetap dihitung penuh</strong> tanpa potongan, <strong>poin 0</strong>, dan karyawan tetap dapat melakukan absen masuk Shift 3 mulai malam ini.</p>
                         </div>
 
                         <div class="space-y-1.5">
