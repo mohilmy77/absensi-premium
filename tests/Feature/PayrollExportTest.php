@@ -47,23 +47,30 @@ class PayrollExportTest extends TestCase
         file_put_contents($tempFile, $content);
 
         $spreadsheet = IOFactory::load($tempFile);
-        $sheet = $spreadsheet->getActiveSheet();
+        $sheet = $spreadsheet->getSheetByName('Rekap Gaji');
+        $this->assertNotNull($sheet);
 
-        $this->assertEquals('DAFTAR GAJI KARYAWAN', $sheet->getCell('A1')->getValue());
-        $this->assertEquals('PREMIUM KRISTAL', $sheet->getCell('A2')->getValue());
-        $this->assertEquals('BULAN NOVEMBER 2026', $sheet->getCell('A3')->getValue());
+        $this->assertEquals('DAFTAR GAJI KARYAWAN', $sheet->getCell('B2')->getValue());
+        $this->assertEquals('PREMIUM KRISTAL', $sheet->getCell('B3')->getValue());
+        $this->assertEquals('BULAN NOVEMBER 2026', $sheet->getCell('B4')->getValue());
 
-        // Table Header
-        $this->assertEquals('NO', $sheet->getCell('A5')->getValue());
-        $this->assertEquals('NAMA KARYAWAN', $sheet->getCell('B5')->getValue());
-        $this->assertEquals('DIVISI', $sheet->getCell('C5')->getValue());
-        $this->assertEquals('GAJI POKOK', $sheet->getCell('D5')->getValue());
-        $this->assertEquals('TUNJANGAN', $sheet->getCell('E5')->getValue());
-        $this->assertEquals('HARI KERJA', $sheet->getCell('F5')->getValue());
-        $this->assertEquals('ABSEN', $sheet->getCell('G5')->getValue());
-        $this->assertEquals('KASBON', $sheet->getCell('H5')->getValue());
-        $this->assertEquals('POTONGAN', $sheet->getCell('I5')->getValue());
-        $this->assertEquals('SISA GAJI', $sheet->getCell('J5')->getValue());
+        // Table Header matching template columns (B6:M6 with H=HARI KERJA, G=REWARD)
+        $this->assertEquals('NO', $sheet->getCell('B6')->getValue());
+        $this->assertEquals('NAMA KARYAWAN', $sheet->getCell('C6')->getValue());
+        $this->assertEquals('BAGIAN', $sheet->getCell('D6')->getValue());
+        $this->assertEquals('GAJI POKOK', $sheet->getCell('E6')->getValue());
+        $this->assertEquals('TUNJANGAN', $sheet->getCell('F6')->getValue());
+        $this->assertEquals('REWARD', $sheet->getCell('G6')->getValue());
+        $this->assertEquals('HARI KERJA', $sheet->getCell('H6')->getValue());
+        $this->assertEquals('ABSEN', $sheet->getCell('I6')->getValue());
+        $this->assertEquals('KAS BON', $sheet->getCell('K6')->getValue());
+        $this->assertEquals('PINJAMAN / POTONGAN', $sheet->getCell('L6')->getValue());
+        $this->assertEquals('SISA GAJI', $sheet->getCell('M6')->getValue());
+
+        // Numeric / formula checks on first employee row (Row 7)
+        $this->assertIsNumeric($sheet->getCell('E7')->getValue());
+        $this->assertStringStartsWith('=', (string) $sheet->getCell('G7')->getValue());
+        $this->assertStringStartsWith('=MAX(0,', (string) $sheet->getCell('M7')->getValue());
 
         @unlink($tempFile);
     }
@@ -501,10 +508,19 @@ class PayrollExportTest extends TestCase
         }
 
         $totalEmployees = User::where('role', 'karyawan')->count();
-        $expectedSheets = (int) ceil($totalEmployees / 4);
+        $expectedSlipSheets = (int) ceil($totalEmployees / 4);
+        $expectedTotalSheets = 1 + $expectedSlipSheets + 1; // Rekap Gaji + Slip Gaji 1..N + Rekapan Point
 
-        // Give the first employee a Tunjangan adjustment on past month (Oct 2026)
+        // Give the first employee a Tunjangan adjustment and 600 attendance points on past month (Oct 2026)
         $firstEmp = User::where('role', 'karyawan')->first();
+        Attendance::create([
+            'user_id' => $firstEmp->id,
+            'date' => '2026-10-05',
+            'time_in' => '08:00:00',
+            'status' => 'Tepat waktu',
+            'points_earned' => 600,
+            'penalty_amount' => 0,
+        ]);
         \App\Models\PayrollRecord::updateOrCreate(
             ['user_id' => $firstEmp->id, 'period_month' => 10, 'period_year' => 2026],
             [
@@ -522,8 +538,8 @@ class PayrollExportTest extends TestCase
             ]
         );
 
-        // 1. Test past period (SLIP GAJI + Tunjangan visible on first card)
-        $response = $this->actingAs($admin)->get(route('admin.payroll.export-slips', [
+        // 1. Test combined past period export (Rekap Gaji + Slip Gaji 1..N + Rekapan Point)
+        $response = $this->actingAs($admin)->get(route('admin.payroll.export', [
             'month' => 10,
             'year' => 2026,
         ]));
@@ -535,36 +551,62 @@ class PayrollExportTest extends TestCase
         file_put_contents($tempFile, $response->streamedContent());
 
         $spreadsheet = IOFactory::load($tempFile);
-        $this->assertEquals($expectedSheets, $spreadsheet->getSheetCount());
+        $this->assertEquals($expectedTotalSheets, $spreadsheet->getSheetCount());
 
-        $sheet1 = $spreadsheet->getSheet(0);
-        $this->assertEquals('SLIP GAJI', $sheet1->getCell('C3')->getValue());
-        $this->assertEquals('BULAN OKTOBER 2026', $sheet1->getCell('C4')->getValue());
-        $this->assertEquals('ID Karyawan', $sheet1->getCell('C7')->getValue());
-        $this->assertEquals('Divisi', $sheet1->getCell('C8')->getValue());
-        $this->assertEquals('Gaji Pokok', $sheet1->getCell('C10')->getValue());
-        $this->assertEquals('Tunjangan', $sheet1->getCell('C11')->getValue());
-        $this->assertEquals(150000, $sheet1->getCell('G11')->getValue());
-        $this->assertEquals('Reward', $sheet1->getCell('C12')->getValue());
-        $this->assertEquals('Jumlah Gaji', $sheet1->getCell('C13')->getValue());
-        $this->assertEquals('Potongan Gaji :', $sheet1->getCell('C14')->getValue());
-        $this->assertEquals('Pinjaman/Potongan', $sheet1->getCell('C17')->getValue());
-        $this->assertEquals('Total Gaji Diterima', $sheet1->getCell('C19')->getValue());
+        // Sheet 0: Rekap Gaji
+        $rekapSheet = $spreadsheet->getSheet(0);
+        $this->assertEquals('Rekap Gaji', $rekapSheet->getTitle());
+        $this->assertEquals(150000, (float) $rekapSheet->getCell('F7')->getValue());
+        $this->assertEquals(100000, (float) $rekapSheet->getCell('G7')->getCalculatedValue());
+        $this->assertEquals(23.1796875, $rekapSheet->getColumnDimension('C')->getWidth());
 
-        // Top-right & bottom-left & bottom-right cards exist on sheet 1
-        $this->assertEquals('SLIP GAJI', $sheet1->getCell('K3')->getValue());
-        $this->assertEquals('SLIP GAJI', $sheet1->getCell('C29')->getValue());
-        $this->assertEquals('SLIP GAJI', $sheet1->getCell('K29')->getValue());
+        // Sheet 1: Slip Gaji 1
+        $slipSheet1 = $spreadsheet->getSheet(1);
+        $this->assertEquals('Slip Gaji 1', $slipSheet1->getTitle());
+        $this->assertEquals('SLIP GAJI', $slipSheet1->getCell('C3')->getValue());
+        $this->assertEquals('BULAN OKTOBER 2026', $slipSheet1->getCell('C4')->getValue());
+        $this->assertEquals('ID Karyawan', $slipSheet1->getCell('C7')->getValue());
+        $this->assertEquals('Divisi', $slipSheet1->getCell('C8')->getValue());
+        $this->assertEquals('Gaji Pokok', $slipSheet1->getCell('C10')->getValue());
+        $this->assertEquals('Tunjangan', $slipSheet1->getCell('C11')->getValue());
+        $this->assertEquals("='Rekap Gaji'!F7", $slipSheet1->getCell('G11')->getValue());
+        $this->assertEquals(150000, (float) $slipSheet1->getCell('G11')->getCalculatedValue());
+        $this->assertEquals('Reward', $slipSheet1->getCell('C12')->getValue());
+        $this->assertEquals('Jumlah Gaji', $slipSheet1->getCell('C13')->getValue());
+        $this->assertEquals('Potongan Gaji :', $slipSheet1->getCell('C14')->getValue());
+        $this->assertEquals('Pinjaman/Potongan', $slipSheet1->getCell('C17')->getValue());
+        $this->assertEquals('Total Gaji Diterima', $slipSheet1->getCell('C19')->getValue());
+        $this->assertEquals('05 November 2026', $slipSheet1->getCell('G21')->getValue());
 
-        // Sheet 2 starts at Top-Left with 5th employee
-        $sheet2 = $spreadsheet->getSheet(1);
-        $this->assertEquals('SLIP GAJI', $sheet2->getCell('C3')->getValue());
+        // Top-right & bottom-left & bottom-right cards exist on Slip Gaji 1
+        $this->assertEquals('SLIP GAJI', $slipSheet1->getCell('K3')->getValue());
+        $this->assertEquals('SLIP GAJI', $slipSheet1->getCell('C29')->getValue());
+        $this->assertEquals('SLIP GAJI', $slipSheet1->getCell('K29')->getValue());
+
+        // Slip Gaji 2 starts at Top-Left with 5th employee
+        $slipSheet2 = $spreadsheet->getSheet(2);
+        $this->assertEquals('Slip Gaji 2', $slipSheet2->getTitle());
+        $this->assertEquals('SLIP GAJI', $slipSheet2->getCell('C3')->getValue());
+
+        // Last Sheet: Rekapan Point
+        $pointSheet = $spreadsheet->getSheet($expectedTotalSheets - 1);
+        $this->assertEquals('Rekapan Point', $pointSheet->getTitle());
+        $this->assertEquals('REKAP POINT OKTOBER 2026', $pointSheet->getCell('B2')->getValue());
+        $this->assertEquals('BAGIAN', $pointSheet->getCell('D4')->getValue());
+        $this->assertEquals('POIN', $pointSheet->getCell('E4')->getValue());
+        $this->assertEquals('RUPIAH', $pointSheet->getCell('F4')->getValue());
+        $this->assertEquals('ttd', $pointSheet->getCell('G4')->getValue());
+        $this->assertEquals('FFB6DEE8', $pointSheet->getStyle('I4')->getFill()->getStartColor()->getARGB());
+        $this->assertEquals(22.81640625, $pointSheet->getColumnDimension('C')->getWidth());
+        $this->assertEquals(600, (int) $pointSheet->getCell('E5')->getValue());
+        $this->assertEquals('=LOOKUP(E5,$I$5:$J$8)', $pointSheet->getCell('F5')->getValue());
+        $this->assertEquals(100000, (float) $pointSheet->getCell('F5')->getCalculatedValue());
 
         @unlink($tempFile);
 
         // 2. Test current period (SLIP GAJI SEMENTARA + HARI label on Gaji Pokok)
         $now = \Carbon\Carbon::now('Asia/Makassar');
-        $currResp = $this->actingAs($admin)->get(route('admin.payroll.export-slips', [
+        $currResp = $this->actingAs($admin)->get(route('admin.payroll.export', [
             'month' => $now->month,
             'year' => $now->year,
         ]));
@@ -573,9 +615,9 @@ class PayrollExportTest extends TestCase
         $tempCurr = tempnam(sys_get_temp_dir(), 'xlsx_slips_curr_');
         file_put_contents($tempCurr, $currResp->streamedContent());
         $currSs = IOFactory::load($tempCurr);
-        $currSheet = $currSs->getSheet(0);
-        $this->assertEquals('SLIP GAJI SEMENTARA', $currSheet->getCell('C3')->getValue());
-        $this->assertStringContainsString('HARI', (string) $currSheet->getCell('F10')->getValue());
+        $currSlipSheet = $currSs->getSheet(1);
+        $this->assertEquals('SLIP GAJI SEMENTARA', $currSlipSheet->getCell('C3')->getValue());
+        $this->assertStringContainsString('HARI', (string) $currSlipSheet->getCell('F10')->getValue());
 
         @unlink($tempCurr);
     }

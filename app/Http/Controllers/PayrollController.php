@@ -301,7 +301,7 @@ class PayrollController extends Controller
     }
 
     /**
-     * Export payroll data as Excel (.xlsx).
+     * Export combined payroll workbook (.xlsx): Rekap Gaji, Slip Gaji 1..N, and Rekapan Point.
      */
     public function export(Request $request): StreamedResponse
     {
@@ -316,14 +316,16 @@ class PayrollController extends Controller
             5 => 'MEI', 6 => 'JUNI', 7 => 'JULI', 8 => 'AGUSTUS',
             9 => 'SEPTEMBER', 10 => 'OKTOBER', 11 => 'NOVEMBER', 12 => 'DESEMBER',
         ];
-        $monthNameUpper = $monthNamesUpper[$month] ?? strtoupper(Carbon::create($year, $month, 1)->translatedFormat('F'));
-
         $indonesianMonths = [
             1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
             5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
             9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
         ];
-        $signDate = $now->format('j') . ' ' . ($indonesianMonths[$now->month] ?? $now->format('F')) . ' ' . $now->year;
+
+        $monthNameUpper = $monthNamesUpper[$month] ?? strtoupper(Carbon::create($year, $month, 1)->translatedFormat('F'));
+        $nextMonth = $month === 12 ? 1 : $month + 1;
+        $nextYear = $month === 12 ? $year + 1 : $year;
+        $signatureDate = '05 '.($indonesianMonths[$nextMonth] ?? 'Oktober').' '.$nextYear;
 
         $fileName = sprintf('rekap_gaji_%s_%s.xlsx', $year, str_pad((string) $month, 2, '0', STR_PAD_LEFT));
 
@@ -333,218 +335,460 @@ class PayrollController extends Controller
             }])
             ->get();
 
+        $slips = $employees->values()->map(function (User $emp, int $idx) use ($month, $year, $daysInMonth, $isCurrentPeriod) {
+            $data = $this->computeEmployeeSlipData($emp, $month, $year, $daysInMonth, $isCurrentPeriod);
+            $data['rekapRow'] = 7 + $idx;
+            $data['pointRow'] = 5 + $idx;
+
+            return $data;
+        });
+
         $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-        $sheet->setTitle('Rekap Gaji');
+        $spreadsheet->getDefaultStyle()->getFont()->setName('Calibri')->setSize(11);
 
-        // Header Title Block
-        $sheet->setCellValue('A1', 'DAFTAR GAJI KARYAWAN');
-        $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(12);
+        $logoPath = public_path('images/logo-premium.png');
+        $hasLogo = is_file($logoPath);
 
-        $sheet->setCellValue('A2', 'PREMIUM KRISTAL');
-        $sheet->getStyle('A2')->getFont()->setBold(true)->setSize(11);
+        // 1. Sheet: Rekap Gaji
+        $rekapSheet = $spreadsheet->getActiveSheet();
+        $rekapSheet->setTitle('Rekap Gaji');
+        $this->renderRecapSheet(
+            $rekapSheet,
+            $slips,
+            $monthNameUpper,
+            $year,
+            $daysInMonth,
+            $isCurrentPeriod,
+            $signatureDate,
+            $hasLogo ? $logoPath : null
+        );
 
-        $sheet->setCellValue('A3', 'BULAN ' . $monthNameUpper . ' ' . $year);
-        $sheet->getStyle('A3')->getFont()->setBold(true)->setSize(11);
+        // 2. Sheets: Slip Gaji 1..N (4 slips per sheet)
+        $chunks = $slips->isEmpty() ? collect([collect()]) : $slips->chunk(4);
+        foreach ($chunks->values() as $chunkIdx => $chunk) {
+            $slipSheet = $spreadsheet->createSheet($chunkIdx + 1);
+            $slipSheet->setTitle('Slip Gaji '.($chunkIdx + 1));
+            $this->configureSlipSheet($slipSheet);
 
-        // Table Header
-        $headers = ['NO', 'NAMA KARYAWAN', 'DIVISI', 'GAJI POKOK', 'TUNJANGAN', 'HARI KERJA', 'ABSEN', 'KASBON', 'POTONGAN', 'SISA GAJI'];
-        $sheet->fromArray($headers, null, 'A5');
-        $sheet->getStyle('A5:J5')->getFont()->setBold(true);
-        $sheet->getStyle('A5:J5')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF1F5F9');
-        $sheet->getStyle('A5:J5')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
-        $sheet->getRowDimension(5)->setRowHeight(25);
+            $cards = $chunk->values();
+            $slots = [
+                0 => ['rowOffset' => 0, 'colOffset' => 0],
+                1 => ['rowOffset' => 0, 'colOffset' => 8],
+                2 => ['rowOffset' => 26, 'colOffset' => 0],
+                3 => ['rowOffset' => 26, 'colOffset' => 8],
+            ];
 
-        $totalGajiPokok = 0;
-        $totalTunjangan = 0;
-        $totalKasbon = 0;
-        $totalPotongan = 0;
-        $totalSisaGaji = 0;
-        $startRow = 6;
-        $currentRow = $startRow;
-
-        foreach ($employees as $idx => $emp) {
-            $payroll = $emp->payrollRecords->first();
-            $dailyWage = (float) ($emp->employeeProfile?->daily_wage ?? 50000.00);
-            $monthlyBaseSalary = $dailyWage * $daysInMonth;
-
-            $monthAttendances = Attendance::where('user_id', $emp->id)
-                ->whereMonth('date', $month)
-                ->whereYear('date', $year)
-                ->get();
-
-            $days = $this->attendanceService->countPaidDays($monthAttendances);
-            $daysAbsent = $this->attendanceService->countAbsentDays($monthAttendances);
-            $pts = $monthAttendances->sum('points_earned');
-            $attendancePenalties = (float) $monthAttendances->sum('penalty_amount');
-            $base = $days * $dailyWage;
-
-            $autoDeductions = $monthAttendances
-                ->filter(fn ($a) => (float) ($a->penalty_amount ?? 0) > 0)
-                ->sortBy('date')
-                ->map(function ($a) {
-                    $status = (string) ($a->status ?? '');
-                    if ($status === 'Alpa') {
-                        $title = 'Potongan Alpa';
-                    } elseif (str_contains($status, 'Izin')) {
-                        $title = empty($a->photo_in) ? 'Potongan Izin Tanpa Lampiran' : 'Potongan Izin';
-                    } elseif (str_contains($status, 'Sakit')) {
-                        $title = empty($a->photo_in) ? 'Potongan Sakit Tanpa Lampiran' : 'Potongan Sakit Ada Lampiran';
-                    } elseif (str_contains($status, 'Terlambat')) {
-                        $title = "Denda {$status}";
-                    } else {
-                        $title = $status !== '' ? "Potongan {$status}" : 'Potongan Absensi';
-                    }
-
-                    return [
-                        'id' => $a->id,
-                        'title' => $title,
-                        'status' => $status,
-                        'date' => $a->date ? $a->date->toDateString() : '',
-                        'amount' => (float) $a->penalty_amount,
-                    ];
-                })
-                ->values()
-                ->all();
-
-            $tierBonus = 0.00;
-            if ($pts >= 900) {
-                $tierBonus = 250000.00;
-            } elseif ($pts >= 750) {
-                $tierBonus = 150000.00;
-            } elseif ($pts >= 500) {
-                $tierBonus = 100000.00;
+            foreach ($cards as $slotIdx => $slipData) {
+                $pos = $slots[$slotIdx];
+                $this->renderSlipCard(
+                    $slipSheet,
+                    $slipData,
+                    $pos['rowOffset'],
+                    $pos['colOffset'],
+                    $monthNameUpper,
+                    $year,
+                    $signatureDate,
+                    $isCurrentPeriod,
+                    $hasLogo ? $logoPath : null
+                );
             }
 
-            $adjustments = $payroll ? ($payroll->adjustments ?? []) : [];
-            $customBonus = collect($adjustments)->where('type', 'bonus')->sum('amount');
-            $customTunjangan = collect($adjustments)->where('type', 'tunjangan')->sum('amount');
-            $customKasbon = collect($adjustments)->where('type', 'kasbon')->sum('amount');
-            $customPotongan = collect($adjustments)->where('type', 'potongan')->sum('amount');
-
-            $penalties = $attendancePenalties + $customPotongan;
-            $absentPotongan = $isCurrentPeriod ? 0.00 : (float) ($daysAbsent * $dailyWage);
-            $bonus = $tierBonus + $customBonus;
-            $slipBasePay = $isCurrentPeriod ? $base : $monthlyBaseSalary;
-            $net = max(0, $slipBasePay + $bonus + $customTunjangan - $absentPotongan - $penalties - $customKasbon);
-
-            if ($payroll && $payroll->status !== 'Draft') {
-                $days = (int) $payroll->days_present;
-                $base = (float) $payroll->base_pay;
-                $bonus = (float) $payroll->reward_bonus;
-                $penalties = (float) $payroll->penalties_total;
-                $slipBasePay = $isCurrentPeriod ? $base : $monthlyBaseSalary;
-                $net = max(0, $slipBasePay + $bonus + $customTunjangan - $absentPotongan - $penalties - $customKasbon);
+            // Center vertical divider column (I) matching template when right-hand slips exist
+            if ($cards->count() > 1) {
+                $slipSheet->getStyle('I2:I27')->getBorders()->applyFromArray([
+                    'left' => ['borderStyle' => Border::BORDER_MEDIUM],
+                    'right' => ['borderStyle' => Border::BORDER_MEDIUM],
+                ]);
             }
-
-            if (! $emp->is_active) {
-                $monthlyBaseSalary = 0;
-                $days = 0;
-                $daysAbsent = 0;
-                $base = 0;
-                $bonus = 0;
-                $customTunjangan = 0;
-                $customKasbon = 0;
-                $penalties = 0;
-                $absentPotongan = 0;
-                $net = 0;
+            if ($cards->count() > 3) {
+                $slipSheet->getStyle('I28:I53')->getBorders()->applyFromArray([
+                    'left' => ['borderStyle' => Border::BORDER_MEDIUM],
+                    'right' => ['borderStyle' => Border::BORDER_MEDIUM],
+                ]);
             }
-
-            $totalPotonganCol = $penalties + $absentPotongan;
-
-            $totalGajiPokok += $monthlyBaseSalary;
-            $totalTunjangan += $customTunjangan;
-            $totalKasbon += $customKasbon;
-            $totalPotongan += $totalPotonganCol;
-            $totalSisaGaji += $net;
-
-            $formattedGajiPokok = 'Rp ' . number_format($monthlyBaseSalary, 0, ',', '.');
-            $formattedTunjangan = 'Rp ' . number_format($customTunjangan, 0, ',', '.');
-            $formattedKasbon = $customKasbon > 0 ? ('- Rp ' . number_format($customKasbon, 0, ',', '.')) : 'Rp 0';
-            $formattedPotongan = $totalPotonganCol > 0 ? ('- Rp ' . number_format($totalPotonganCol, 0, ',', '.')) : 'Rp 0';
-            $formattedSisaGaji = 'Rp ' . number_format($net, 0, ',', '.');
-
-            $sheet->setCellValue("A{$currentRow}", $idx + 1);
-            $sheet->setCellValue("B{$currentRow}", $emp->name);
-            $sheet->setCellValue("C{$currentRow}", $emp->employeeProfile?->division ?? 'Produksi');
-            $sheet->setCellValue("D{$currentRow}", $formattedGajiPokok);
-            $sheet->setCellValue("E{$currentRow}", $formattedTunjangan);
-            $sheet->setCellValue("F{$currentRow}", $days . ' Hari');
-            $sheet->setCellValue("G{$currentRow}", $daysAbsent . ' Hari');
-            $sheet->setCellValue("H{$currentRow}", $formattedKasbon);
-            $sheet->setCellValue("I{$currentRow}", $formattedPotongan);
-            $sheet->setCellValue("J{$currentRow}", $formattedSisaGaji);
-
-            $sheet->getStyle("A{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-            $sheet->getStyle("D{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-            $sheet->getStyle("E{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-            $sheet->getStyle("F{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-            $sheet->getStyle("G{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-            $sheet->getStyle("H{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-            $sheet->getStyle("I{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-            $sheet->getStyle("J{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-            $sheet->getStyle("J{$currentRow}")->getFont()->setBold(true);
-
-            $currentRow++;
         }
 
-        // Total Row
-        $sheet->mergeCells("A{$currentRow}:C{$currentRow}");
-        $sheet->setCellValue("A{$currentRow}", 'TOTAL GAJI');
-        $sheet->setCellValue("D{$currentRow}", 'Rp ' . number_format($totalGajiPokok, 0, ',', '.'));
-        $sheet->setCellValue("E{$currentRow}", 'Rp ' . number_format($totalTunjangan, 0, ',', '.'));
-        $sheet->setCellValue("H{$currentRow}", $totalKasbon > 0 ? ('- Rp ' . number_format($totalKasbon, 0, ',', '.')) : 'Rp 0');
-        $sheet->setCellValue("I{$currentRow}", $totalPotongan > 0 ? ('- Rp ' . number_format($totalPotongan, 0, ',', '.')) : 'Rp 0');
-        $sheet->setCellValue("J{$currentRow}", 'Rp ' . number_format($totalSisaGaji, 0, ',', '.'));
+        // 3. Last Sheet: Rekapan Point
+        $pointSheet = $spreadsheet->createSheet();
+        $pointSheet->setTitle('Rekapan Point');
+        $this->renderPointRecapSheet(
+            $pointSheet,
+            $slips,
+            $monthNameUpper,
+            $year,
+            $signatureDate
+        );
 
-        $sheet->getStyle("A{$currentRow}:J{$currentRow}")->getFont()->setBold(true);
-        $sheet->getStyle("A{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-        $sheet->getStyle("D{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-        $sheet->getStyle("E{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-        $sheet->getStyle("H{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-        $sheet->getStyle("I{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-        $sheet->getStyle("J{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-        $sheet->getStyle("A{$currentRow}:J{$currentRow}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF8FAFC');
-
-        // Apply Borders to entire table
-        $tableRange = "A5:J{$currentRow}";
-        $sheet->getStyle($tableRange)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)->getColor()->setARGB('FFCBD5E1');
-
-        // Signatures Block
-        $signDateRow = $currentRow + 2;
-        $sheet->mergeCells("I{$signDateRow}:J{$signDateRow}");
-        $sheet->setCellValue("I{$signDateRow}", 'Gorontalo, ' . $signDate);
-        $sheet->getStyle("I{$signDateRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-
-        $signTitleRow = $signDateRow + 1;
-        $sheet->setCellValue("B{$signTitleRow}", 'Menyetujui,');
-        $sheet->getStyle("B{$signTitleRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-        $sheet->mergeCells("I{$signTitleRow}:J{$signTitleRow}");
-        $sheet->setCellValue("I{$signTitleRow}", 'Diajukan Oleh,');
-        $sheet->getStyle("I{$signTitleRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-
-        $signNameRow = $signTitleRow + 4;
-        $sheet->setCellValue("B{$signNameRow}", 'MOH ZUHRI BADIARAD');
-        $sheet->getStyle("B{$signNameRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-        $sheet->getStyle("B{$signNameRow}")->getFont()->setBold(true);
-        $sheet->mergeCells("I{$signNameRow}:J{$signNameRow}");
-        $sheet->setCellValue("I{$signNameRow}", 'MOHAMAD RAFLI S BADIARAD');
-        $sheet->getStyle("I{$signNameRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-        $sheet->getStyle("I{$signNameRow}")->getFont()->setBold(true);
-
-        // Auto-fit all column widths
-        foreach (range('A', 'J') as $col) {
-            $sheet->getColumnDimension($col)->setAutoSize(true);
-        }
+        $spreadsheet->setActiveSheetIndex(0);
 
         return response()->streamDownload(function () use ($spreadsheet) {
             $writer = new Xlsx($spreadsheet);
             $writer->save('php://output');
         }, $fileName, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition' => 'attachment; filename="' . $fileName . '"',
+            'Content-Disposition' => 'attachment; filename="'.$fileName.'"',
             'Cache-Control' => 'max-age=0',
         ]);
+    }
+
+    /**
+     * Render the Rekap Gaji worksheet matching the template layout, column widths, fonts, and borders.
+     *
+     * @param  \Illuminate\Support\Collection<int, array<string, mixed>>  $slips
+     */
+    private function renderRecapSheet(
+        Worksheet $sheet,
+        $slips,
+        string $monthNameUpper,
+        int $year,
+        int $daysInMonth,
+        bool $isCurrentPeriod,
+        string $signatureDate,
+        ?string $logoPath
+    ): void {
+        $pageSetup = $sheet->getPageSetup();
+        $pageSetup->setOrientation(PageSetup::ORIENTATION_LANDSCAPE);
+        $pageSetup->setPaperSize(PageSetup::PAPERSIZE_A4);
+        $pageSetup->setFitToPage(false);
+        $pageSetup->setFitToWidth(1);
+        $pageSetup->setFitToHeight(1);
+        $pageSetup->setScale(83);
+
+        $margins = $sheet->getPageMargins();
+        $margins->setTop(0.75);
+        $margins->setBottom(0.75);
+        $margins->setLeft(0.71);
+        $margins->setRight(0.71);
+        $margins->setHeader(0.31);
+        $margins->setFooter(0.31);
+
+        $accFmt = '_(* #,##0_);_(* \(#,##0\);_(* "-"_);_(@_)';
+
+        if ($logoPath) {
+            $drawing = new Drawing();
+            $drawing->setName('Logo Premium Kristal');
+            $drawing->setPath($logoPath);
+            $drawing->setCoordinates('L1');
+            $drawing->setWidth(139);
+            $drawing->setHeight(103);
+            $drawing->setOffsetX(50);
+            $drawing->setOffsetY(0);
+            $drawing->setWorksheet($sheet);
+        }
+
+        // Title block B2:B4 matching GAJI sheet
+        $sheet->setCellValue('B2', 'DAFTAR GAJI KARYAWAN');
+        $sheet->setCellValue('B3', 'PREMIUM KRISTAL');
+        $sheet->setCellValue('B4', 'BULAN '.$monthNameUpper.' '.$year);
+        foreach ([2, 3, 4] as $titleRow) {
+            $sheet->getStyle("B{$titleRow}")->getFont()->setBold(true)->setSize(14);
+            $sheet->getRowDimension($titleRow)->setRowHeight(18.5);
+        }
+
+        // Table Header Row 6 (I6:J6 merged for ABSEN)
+        $sheet->setCellValue('B6', 'NO');
+        $sheet->setCellValue('C6', 'NAMA KARYAWAN');
+        $sheet->setCellValue('D6', 'BAGIAN');
+        $sheet->setCellValue('E6', 'GAJI POKOK');
+        $sheet->setCellValue('F6', 'TUNJANGAN');
+        $sheet->setCellValue('G6', 'REWARD');
+        $sheet->setCellValue('H6', 'HARI KERJA');
+        $sheet->mergeCells('I6:J6');
+        $sheet->setCellValue('I6', 'ABSEN');
+        $sheet->setCellValue('K6', 'KAS BON');
+        $sheet->setCellValue('L6', 'PINJAMAN / POTONGAN');
+        $sheet->setCellValue('M6', 'SISA GAJI');
+
+        $sheet->getStyle('B6:M6')->getFont()->setBold(true)->setSize(12);
+        $sheet->getStyle('B6:M6')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+        $sheet->getStyle('L6')->getAlignment()->setWrapText(true);
+        $sheet->getRowDimension(6)->setRowHeight(29.25);
+
+        $startRow = 7;
+        $currentRow = $startRow;
+
+        foreach ($slips as $idx => $data) {
+            $pointRow = (int) $data['pointRow'];
+
+            $sheet->setCellValue("B{$currentRow}", $idx + 1);
+            $sheet->setCellValue("C{$currentRow}", strtoupper((string) $data['name']));
+            $sheet->setCellValue("D{$currentRow}", strtoupper((string) $data['division']));
+            $sheet->setCellValue("E{$currentRow}", (float) $data['slipBasePay']);
+            $sheet->setCellValue("F{$currentRow}", (float) $data['tunjangan']);
+
+            if (! $data['isActive']) {
+                $sheet->setCellValue("G{$currentRow}", "='Rekapan Point'!F{$pointRow}");
+            } else {
+                $rewardDiff = (float) $data['reward'] - (float) $data['tierBonus'];
+                if (abs($rewardDiff) < 0.01) {
+                    $sheet->setCellValue("G{$currentRow}", "='Rekapan Point'!F{$pointRow}");
+                } elseif ($rewardDiff > 0) {
+                    $sheet->setCellValue("G{$currentRow}", "='Rekapan Point'!F{$pointRow}+".$rewardDiff);
+                } else {
+                    $sheet->setCellValue("G{$currentRow}", (float) $data['reward']);
+                }
+            }
+
+            $sheet->setCellValue("H{$currentRow}", (int) $data['daysPresent']);
+            $sheet->setCellValue("I{$currentRow}", (int) $data['daysAbsent']);
+
+            if ($data['isActive'] && ! $isCurrentPeriod && $daysInMonth > 0) {
+                $sheet->setCellValue("J{$currentRow}", "=I{$currentRow}*(E{$currentRow}/{$daysInMonth})");
+            } else {
+                $sheet->setCellValue("J{$currentRow}", 0);
+            }
+
+            $sheet->setCellValue("K{$currentRow}", (float) $data['kasbon']);
+            $sheet->setCellValue("L{$currentRow}", (float) $data['pinjamanPotongan']);
+            $sheet->setCellValue("M{$currentRow}", "=MAX(0,E{$currentRow}+F{$currentRow}+G{$currentRow}-J{$currentRow}-K{$currentRow}-L{$currentRow})");
+
+            $sheet->getRowDimension($currentRow)->setRowHeight(22.5);
+            $sheet->getStyle("B{$currentRow}:M{$currentRow}")->getFont()->setSize(11);
+            $sheet->getStyle("B{$currentRow}")->getFont()->setBold(true);
+            $sheet->getStyle("B{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+            $sheet->getStyle("C{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT)->setVertical(Alignment::VERTICAL_CENTER);
+            $sheet->getStyle("D{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+            $sheet->getStyle("H{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+            $sheet->getStyle("H{$currentRow}")->getNumberFormat()->setFormatCode('0 "Hari"');
+
+            foreach (['E', 'F', 'G', 'I', 'J', 'K', 'L', 'M'] as $numCol) {
+                $sheet->getStyle("{$numCol}{$currentRow}")->getNumberFormat()->setFormatCode($accFmt);
+                $sheet->getStyle("{$numCol}{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+            }
+
+            $currentRow++;
+        }
+
+        // Total Row (B empty, C:D merged TOTAL GAJI)
+        $lastDataRow = $currentRow - 1;
+        $sheet->getRowDimension($currentRow)->setRowHeight(22.5);
+        $sheet->mergeCells("C{$currentRow}:D{$currentRow}");
+        $sheet->setCellValue("C{$currentRow}", 'TOTAL GAJI');
+
+        if ($lastDataRow >= $startRow) {
+            foreach (['E', 'F', 'G', 'J', 'K', 'L', 'M'] as $sumCol) {
+                $sheet->setCellValue("{$sumCol}{$currentRow}", "=SUM({$sumCol}{$startRow}:{$sumCol}{$lastDataRow})");
+            }
+        } else {
+            foreach (['E', 'F', 'G', 'J', 'K', 'L', 'M'] as $zeroCol) {
+                $sheet->setCellValue("{$zeroCol}{$currentRow}", 0);
+            }
+        }
+
+        $sheet->getStyle("B{$currentRow}:M{$currentRow}")->getFont()->setBold(true)->setSize(12);
+        $sheet->getStyle("B{$currentRow}")->getFont()->setSize(11);
+        $sheet->getStyle("B{$currentRow}:M{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+        foreach (['E', 'F', 'G', 'I', 'J', 'K', 'L', 'M'] as $numCol) {
+            $sheet->getStyle("{$numCol}{$currentRow}")->getNumberFormat()->setFormatCode($accFmt);
+        }
+
+        $tableRange = "B6:M{$currentRow}";
+        $sheet->getStyle($tableRange)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+
+        // Signatures Block matching template offsets (R22 -> R24, R25 height 11.25, R26, R31)
+        $signDateRow = $currentRow + 2;
+        $sheet->setCellValue("J{$signDateRow}", 'Gorontalo,');
+        $sheet->getStyle("J{$signDateRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT)->setVertical(Alignment::VERTICAL_BOTTOM);
+        $sheet->setCellValue("K{$signDateRow}", $signatureDate);
+        $sheet->getStyle("K{$signDateRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT)->setVertical(Alignment::VERTICAL_BOTTOM);
+
+        $sheet->getRowDimension($currentRow + 3)->setRowHeight(11.25);
+
+        $signTitleRow = $currentRow + 4;
+        $sheet->setCellValue("D{$signTitleRow}", 'Menyetujui,');
+        $sheet->getStyle("D{$signTitleRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT)->setVertical(Alignment::VERTICAL_CENTER);
+        $sheet->setCellValue("K{$signTitleRow}", 'Diajukan Oleh,');
+        $sheet->getStyle("K{$signTitleRow}")->getAlignment()->setVertical(Alignment::VERTICAL_BOTTOM);
+
+        $signNameRow = $currentRow + 9;
+        $sheet->setCellValue("D{$signNameRow}", 'MOH ZUHRI BADJARAD');
+        $sheet->getStyle("D{$signNameRow}")->getFont()->setBold(true);
+        $sheet->setCellValue("K{$signNameRow}", 'MOHAMAD RAFLI S BADJARAD');
+        $sheet->getStyle("K{$signNameRow}")->getFont()->setBold(true);
+
+        $colWidths = [
+            'A' => 2.54296875,
+            'B' => 5.26953125,
+            'C' => 23.1796875,
+            'D' => 14.81640625,
+            'E' => 14.81640625,
+            'F' => 14.7265625,
+            'G' => 14.7265625,
+            'H' => 12.5,
+            'I' => 4.7265625,
+            'J' => 13.81640625,
+            'K' => 18.0,
+            'L' => 17.26953125,
+            'M' => 16.54296875,
+            'N' => 3.0,
+        ];
+        foreach ($colWidths as $col => $width) {
+            $sheet->getColumnDimension($col)->setWidth($width);
+        }
+    }
+
+    /**
+     * Render the Rekapan Point worksheet matching the exact template layout, widths, borders, fills, and LOOKUP formulas.
+     *
+     * @param  \Illuminate\Support\Collection<int, array<string, mixed>>  $slips
+     */
+    private function renderPointRecapSheet(
+        Worksheet $sheet,
+        $slips,
+        string $monthNameUpper,
+        int $year,
+        string $signatureDate
+    ): void {
+        $pageSetup = $sheet->getPageSetup();
+        $pageSetup->setOrientation(PageSetup::ORIENTATION_PORTRAIT);
+        $pageSetup->setPaperSize(PageSetup::PAPERSIZE_A4);
+        $pageSetup->setFitToPage(false);
+        $pageSetup->setFitToWidth(1);
+        $pageSetup->setFitToHeight(1);
+
+        $margins = $sheet->getPageMargins();
+        $margins->setTop(0.75);
+        $margins->setBottom(0.75);
+        $margins->setLeft(0.71);
+        $margins->setRight(0.71);
+        $margins->setHeader(0.31);
+        $margins->setFooter(0.31);
+
+        $accFmt = '_(* #,##0_);_(* \(#,##0\);_(* "-"_);_(@_)';
+        $tierFmt = '_(* #,##0_);_(* \(#,##0\);_(* "-"??_);_(@_)';
+
+        $sheet->mergeCells('B2:G2');
+        $sheet->setCellValue('B2', 'REKAP POINT '.$monthNameUpper.' '.$year);
+        $sheet->getStyle('B2')->getFont()->setBold(true)->setSize(14);
+        $sheet->getStyle('B2')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_BOTTOM);
+        $sheet->getRowDimension(2)->setRowHeight(18.5);
+        $sheet->getRowDimension(3)->setRowHeight(15);
+
+        // Main table headers (B4:G4) and Tier reference table headers (I4:J4)
+        $sheet->setCellValue('B4', 'NO');
+        $sheet->setCellValue('C4', 'NAMA KARYAWAN');
+        $sheet->setCellValue('D4', 'BAGIAN');
+        $sheet->setCellValue('E4', 'POIN');
+        $sheet->setCellValue('F4', 'RUPIAH');
+        $sheet->setCellValue('G4', 'ttd');
+        $sheet->getRowDimension(4)->setRowHeight(15.5);
+
+        $sheet->getStyle('B4:G4')->getFont()->setBold(true)->setSize(12);
+        $sheet->getStyle('B4:G4')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+        $sheet->getStyle('B4:G4')->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+        $sheet->getStyle('B4:G4')->getBorders()->getTop()->setBorderStyle(Border::BORDER_MEDIUM);
+        $sheet->getStyle('B4')->getBorders()->getLeft()->setBorderStyle(Border::BORDER_MEDIUM);
+        $sheet->getStyle('G4')->getBorders()->getRight()->setBorderStyle(Border::BORDER_MEDIUM);
+
+        $sheet->setCellValue('I4', 'Poin');
+        $sheet->setCellValue('J4', 'Jumlah');
+        $sheet->getStyle('I4:J4')->getFont()->setBold(true)->setSize(11);
+        $sheet->getStyle('I4:J4')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFB6DEE8');
+        $sheet->getStyle('I4:J4')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+
+        // Tier Reference Table (I5:J8)
+        $tiers = [
+            5 => [0, 0],
+            6 => [500, 100000],
+            7 => [750, 150000],
+            8 => [900, 250000],
+        ];
+        foreach ($tiers as $rowNum => [$pts, $amt]) {
+            $sheet->setCellValue("I{$rowNum}", $pts);
+            $sheet->setCellValue("J{$rowNum}", $amt);
+            $sheet->getStyle("I{$rowNum}:J{$rowNum}")->getFont()->setSize(11);
+            $sheet->getStyle("I{$rowNum}:J{$rowNum}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+            $sheet->getStyle("J{$rowNum}")->getNumberFormat()->setFormatCode($tierFmt);
+        }
+        $sheet->getStyle('I4:J8')->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+
+        // Employee Point Rows
+        $startRow = 5;
+        $currentRow = $startRow;
+        foreach ($slips as $idx => $data) {
+            $rekapRow = (int) $data['rekapRow'];
+            $sheet->setCellValue("B{$currentRow}", $idx + 1);
+            $sheet->setCellValue("C{$currentRow}", "='Rekap Gaji'!C{$rekapRow}");
+            $sheet->setCellValue("D{$currentRow}", "='Rekap Gaji'!D{$rekapRow}");
+            $sheet->setCellValue("E{$currentRow}", (int) $data['totalPoints']);
+            $sheet->setCellValue("F{$currentRow}", "=LOOKUP(E{$currentRow},\$I\$5:\$J\$8)");
+            $sheet->setCellValue("G{$currentRow}", '');
+
+            $sheet->getStyle("B{$currentRow}:G{$currentRow}")->getFont()->setSize(11);
+            $sheet->getStyle("B{$currentRow}")->getFont()->setBold(true);
+            $sheet->getStyle("B{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+            $sheet->getStyle("C{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT)->setVertical(Alignment::VERTICAL_CENTER);
+            $sheet->getStyle("D{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+            $sheet->getStyle("E{$currentRow}")->getNumberFormat()->setFormatCode('0');
+            $sheet->getStyle("E{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+            $sheet->getStyle("F{$currentRow}")->getNumberFormat()->setFormatCode($accFmt);
+            $sheet->getStyle("F{$currentRow}")->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
+            $sheet->getStyle("G{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+
+            $sheet->getStyle("B{$currentRow}:G{$currentRow}")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+            $sheet->getStyle("B{$currentRow}")->getBorders()->getLeft()->setBorderStyle(Border::BORDER_MEDIUM);
+            $sheet->getStyle("G{$currentRow}")->getBorders()->getRight()->setBorderStyle(Border::BORDER_MEDIUM);
+
+            $currentRow++;
+        }
+
+        // TOTAL Row matching template (#EEECE1 fill, medium outer border)
+        $lastDataRow = $currentRow - 1;
+        $sheet->getRowDimension($currentRow)->setRowHeight(15);
+        $sheet->mergeCells("B{$currentRow}:E{$currentRow}");
+        $sheet->setCellValue("B{$currentRow}", 'TOTAL');
+        if ($lastDataRow >= $startRow) {
+            $sheet->setCellValue("F{$currentRow}", "=SUM(F{$startRow}:F{$lastDataRow})");
+        } else {
+            $sheet->setCellValue("F{$currentRow}", 0);
+        }
+        $sheet->setCellValue("G{$currentRow}", '');
+
+        $sheet->getStyle("B{$currentRow}:G{$currentRow}")->getFont()->setBold(false)->setSize(11);
+        $sheet->getStyle("B{$currentRow}:E{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+        $sheet->getStyle("F{$currentRow}")->getNumberFormat()->setFormatCode($accFmt);
+        $sheet->getStyle("F{$currentRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_BOTTOM);
+        $sheet->getStyle("B{$currentRow}:G{$currentRow}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFEEECE1');
+
+        $sheet->getStyle("B{$currentRow}:G{$currentRow}")->getBorders()->getTop()->setBorderStyle(Border::BORDER_THIN);
+        $sheet->getStyle("B{$currentRow}:G{$currentRow}")->getBorders()->getBottom()->setBorderStyle(Border::BORDER_MEDIUM);
+        $sheet->getStyle("B{$currentRow}")->getBorders()->getLeft()->setBorderStyle(Border::BORDER_MEDIUM);
+        $sheet->getStyle("E{$currentRow}")->getBorders()->getRight()->setBorderStyle(Border::BORDER_THIN);
+        $sheet->getStyle("F{$currentRow}")->getBorders()->getLeft()->setBorderStyle(Border::BORDER_THIN);
+        $sheet->getStyle("F{$currentRow}")->getBorders()->getRight()->setBorderStyle(Border::BORDER_THIN);
+        $sheet->getStyle("G{$currentRow}")->getBorders()->getLeft()->setBorderStyle(Border::BORDER_THIN);
+        $sheet->getStyle("G{$currentRow}")->getBorders()->getRight()->setBorderStyle(Border::BORDER_MEDIUM);
+
+        // Signatures Block matching template offsets (R21 -> R26, R27, R32)
+        $signBaseRow = max($currentRow, 8) + 5;
+        $sheet->setCellValue("E{$signBaseRow}", 'Gorontalo, '.$signatureDate);
+        $sheet->getStyle("E{$signBaseRow}")->getAlignment()->setVertical(Alignment::VERTICAL_BOTTOM);
+
+        $signTitleRow = $signBaseRow + 1;
+        $sheet->setCellValue("C{$signTitleRow}", 'Menyetujui');
+        $sheet->setCellValue("E{$signTitleRow}", 'Yang Mengajukan');
+
+        $signNameRow = $signBaseRow + 6;
+        $sheet->setCellValue("C{$signNameRow}", 'MOH ZUHRI BADJARAD');
+        $sheet->getStyle("C{$signNameRow}")->getFont()->setBold(true);
+        $sheet->setCellValue("E{$signNameRow}", 'MOHAMAD RAFLI S BADJARAD');
+        $sheet->getStyle("E{$signNameRow}")->getFont()->setBold(true);
+
+        $colWidths = [
+            'A' => 4.54296875,
+            'B' => 4.1796875,
+            'C' => 22.81640625,
+            'D' => 11.453125,
+            'E' => 9.1796875,
+            'F' => 14.6328125,
+            'G' => 11.1796875,
+            'H' => 5.453125,
+            'I' => 8.43,
+            'J' => 13.1796875,
+        ];
+        foreach ($colWidths as $col => $width) {
+            $sheet->getColumnDimension($col)->setWidth($width);
+        }
     }
 
     /**
@@ -701,109 +945,6 @@ class PayrollController extends Controller
     }
 
     /**
-     * Export all employees' payslips as Excel (.xlsx) with 4 slips per sheet (2x2 grid).
-     */
-    public function exportSlips(Request $request): StreamedResponse
-    {
-        $now = Carbon::now('Asia/Makassar');
-        $month = $request->integer('month', $now->month);
-        $year = $request->integer('year', $now->year);
-        $daysInMonth = Carbon::create($year, $month, 1)->daysInMonth;
-        $isCurrentPeriod = $year > $now->year || ($year === $now->year && $month >= $now->month);
-
-        $monthNamesUpper = [
-            1 => 'JANUARI', 2 => 'FEBRUARI', 3 => 'MARET', 4 => 'APRIL',
-            5 => 'MEI', 6 => 'JUNI', 7 => 'JULI', 8 => 'AGUSTUS',
-            9 => 'SEPTEMBER', 10 => 'OKTOBER', 11 => 'NOVEMBER', 12 => 'DESEMBER',
-        ];
-        $indonesianMonths = [
-            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
-            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
-            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
-        ];
-
-        $monthNameUpper = $monthNamesUpper[$month] ?? strtoupper(Carbon::create($year, $month, 1)->translatedFormat('F'));
-        $nextMonth = $month === 12 ? 1 : $month + 1;
-        $nextYear = $month === 12 ? $year + 1 : $year;
-        $signatureDate = '05 '.($indonesianMonths[$nextMonth] ?? 'Oktober').' '.$nextYear;
-
-        $employees = User::where('role', 'karyawan')
-            ->with(['employeeProfile', 'payrollRecords' => function ($q) use ($month, $year) {
-                $q->where('period_month', $month)->where('period_year', $year);
-            }])
-            ->get();
-
-        $slips = $employees->map(
-            fn (User $emp) => $this->computeEmployeeSlipData($emp, $month, $year, $daysInMonth, $isCurrentPeriod)
-        )->values();
-
-        $spreadsheet = new Spreadsheet();
-        $spreadsheet->getDefaultStyle()->getFont()->setName('Calibri')->setSize(11);
-
-        $chunks = $slips->isEmpty() ? collect([collect()]) : $slips->chunk(4);
-        $logoPath = public_path('images/logo-premium.png');
-        $hasLogo = is_file($logoPath);
-
-        foreach ($chunks->values() as $sheetIdx => $chunk) {
-            $sheet = $sheetIdx === 0
-                ? $spreadsheet->getActiveSheet()
-                : $spreadsheet->createSheet($sheetIdx);
-            $sheet->setTitle('Slip Gaji '.($sheetIdx + 1));
-
-            $this->configureSlipSheet($sheet);
-
-            $cards = $chunk->values();
-            $slots = [
-                0 => ['rowOffset' => 0, 'colOffset' => 0],
-                1 => ['rowOffset' => 0, 'colOffset' => 8],
-                2 => ['rowOffset' => 26, 'colOffset' => 0],
-                3 => ['rowOffset' => 26, 'colOffset' => 8],
-            ];
-
-            foreach ($cards as $slotIdx => $slipData) {
-                $pos = $slots[$slotIdx];
-                $this->renderSlipCard(
-                    $sheet,
-                    $slipData,
-                    $pos['rowOffset'],
-                    $pos['colOffset'],
-                    $monthNameUpper,
-                    $year,
-                    $signatureDate,
-                    $isCurrentPeriod,
-                    $hasLogo ? $logoPath : null
-                );
-            }
-
-            // Center vertical divider column (I) matching template when right-hand slips exist
-            if ($cards->count() > 1) {
-                $sheet->getStyle('I2:I27')->getBorders()->applyFromArray([
-                    'left' => ['borderStyle' => Border::BORDER_MEDIUM],
-                    'right' => ['borderStyle' => Border::BORDER_MEDIUM],
-                ]);
-            }
-            if ($cards->count() > 3) {
-                $sheet->getStyle('I28:I53')->getBorders()->applyFromArray([
-                    'left' => ['borderStyle' => Border::BORDER_MEDIUM],
-                    'right' => ['borderStyle' => Border::BORDER_MEDIUM],
-                ]);
-            }
-        }
-
-        $spreadsheet->setActiveSheetIndex(0);
-        $fileName = sprintf('slip_gaji_%s_%s.xlsx', $year, str_pad((string) $month, 2, '0', STR_PAD_LEFT));
-
-        return response()->streamDownload(function () use ($spreadsheet) {
-            $writer = new Xlsx($spreadsheet);
-            $writer->save('php://output');
-        }, $fileName, [
-            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition' => 'attachment; filename="'.$fileName.'"',
-            'Cache-Control' => 'max-age=0',
-        ]);
-    }
-
-    /**
      * Compute payslip values matching adminView / Slip Gaji modal rules.
      *
      * @return array<string, mixed>
@@ -825,9 +966,7 @@ class PayrollController extends Controller
             ->get();
 
         $daysPresent = $this->attendanceService->countPaidDays($monthAttendances);
-
         $daysAbsent = $this->attendanceService->countAbsentDays($monthAttendances);
-
         $totalPoints = (int) $monthAttendances->sum('points_earned');
         $attendancePenalties = (float) $monthAttendances->sum('penalty_amount');
         $base = $daysPresent * $dailyWage;
@@ -847,13 +986,24 @@ class PayrollController extends Controller
         $customKasbon = (float) collect($adjustments)->where('type', 'kasbon')->sum('amount');
         $customPotongan = (float) collect($adjustments)->where('type', 'potongan')->sum('amount');
 
+        $rewardTotal = $tierBonus + $customBonus;
+        $pinjamanTotal = $attendancePenalties + $customPotongan;
+
+        if ($payroll && $payroll->status !== 'Draft') {
+            $daysPresent = (int) $payroll->days_present;
+            $totalPoints = (int) $payroll->total_points;
+            $base = (float) $payroll->base_pay;
+            $rewardTotal = (float) $payroll->reward_bonus;
+            $pinjamanTotal = (float) $payroll->penalties_total;
+        }
+
         $isActive = (bool) $emp->is_active;
         $slipBasePay = $isActive ? ($isCurrentPeriod ? $base : $monthlyBaseSalary) : 0.00;
         $tunjangan = $isActive ? $customTunjangan : 0.00;
-        $reward = $isActive ? ($tierBonus + $customBonus) : 0.00;
+        $reward = $isActive ? $rewardTotal : 0.00;
         $absentPotongan = ($isActive && ! $isCurrentPeriod) ? (float) ($daysAbsent * $dailyWage) : 0.00;
         $kasbon = $isActive ? $customKasbon : 0.00;
-        $pinjamanPotongan = $isActive ? (float) ($attendancePenalties + $customPotongan) : 0.00;
+        $pinjamanPotongan = $isActive ? $pinjamanTotal : 0.00;
 
         return [
             'name' => $emp->name,
@@ -863,6 +1013,7 @@ class PayrollController extends Controller
             'daysPresent' => $isActive ? $daysPresent : 0,
             'daysAbsent' => $isActive ? $daysAbsent : 0,
             'totalPoints' => $isActive ? $totalPoints : 0,
+            'tierBonus' => $isActive ? $tierBonus : 0.00,
             'slipBasePay' => $slipBasePay,
             'tunjangan' => $tunjangan,
             'reward' => $reward,
@@ -989,11 +1140,14 @@ class PayrollController extends Controller
         $sheet->getStyle($colLbl.($rowOffset + 4))->getFont()->setSize(11)->setBold(true);
         $sheet->getStyle($colLbl.($rowOffset + 4))->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
 
+        $rekapRow = (int) ($data['rekapRow'] ?? 6);
+        $pointRow = (int) ($data['pointRow'] ?? 5);
+
         // Employee Info Rows
         $infoRows = [
-            $rowOffset + 6 => ['Nama', strtoupper((string) $data['name'])],
+            $rowOffset + 6 => ['Nama', "='Rekap Gaji'!C{$rekapRow}"],
             $rowOffset + 7 => ['ID Karyawan', (string) $data['nik']],
-            $rowOffset + 8 => ['Divisi', (string) $data['division']],
+            $rowOffset + 8 => ['Divisi', "='Rekap Gaji'!D{$rekapRow}"],
         ];
         foreach ($infoRows as $r => [$label, $value]) {
             $sheet->setCellValue($colLbl.$r, $label);
@@ -1019,7 +1173,7 @@ class PayrollController extends Controller
             $sheet->getStyle($colMid.$curRow)->getFont()->setSize(9)->setBold(false)->getColor()->setARGB('FF64748B');
             $sheet->getStyle($colMid.$curRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
         }
-        $sheet->setCellValue($colAmt.$curRow, $data['slipBasePay']);
+        $sheet->setCellValue($colAmt.$curRow, "='Rekap Gaji'!E{$rekapRow}");
         $sheet->getStyle($colAmt.$curRow)->getNumberFormat()->setFormatCode($accFmt);
         $curRow++;
 
@@ -1029,7 +1183,7 @@ class PayrollController extends Controller
             $sheet->getStyle($colLbl.$curRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
             $sheet->setCellValue($colColon.$curRow, ':');
             $sheet->getStyle($colColon.$curRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-            $sheet->setCellValue($colAmt.$curRow, $data['tunjangan']);
+            $sheet->setCellValue($colAmt.$curRow, "='Rekap Gaji'!F{$rekapRow}");
             $sheet->getStyle($colAmt.$curRow)->getNumberFormat()->setFormatCode($accFmt);
             $curRow++;
         }
@@ -1040,11 +1194,12 @@ class PayrollController extends Controller
         $sheet->setCellValue($colColon.$curRow, ':');
         $sheet->getStyle($colColon.$curRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
         if ($data['totalPoints'] > 0) {
-            $sheet->setCellValue($colMid.$curRow, $data['totalPoints'].' POIN');
+            $sheet->setCellValue($colMid.$curRow, "='Rekapan Point'!E{$pointRow}");
+            $sheet->getStyle($colMid.$curRow)->getNumberFormat()->setFormatCode('0" POIN"');
             $sheet->getStyle($colMid.$curRow)->getFont()->setSize(9)->setBold(false)->getColor()->setARGB('FF64748B');
             $sheet->getStyle($colMid.$curRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
         }
-        $sheet->setCellValue($colAmt.$curRow, $data['reward']);
+        $sheet->setCellValue($colAmt.$curRow, "='Rekap Gaji'!G{$rekapRow}");
         $sheet->getStyle($colAmt.$curRow)->getNumberFormat()->setFormatCode($accFmt);
         $incomeEndRow = $curRow;
         $curRow++;
@@ -1075,14 +1230,14 @@ class PayrollController extends Controller
             $sheet->getStyle($colVal.$curRow)->getFont()->setSize(9)->setBold(false)->getColor()->setARGB('FF64748B');
             $sheet->getStyle($colVal.$curRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
         }
-        $sheet->setCellValue($colMid.$curRow, $data['absentPotongan']);
+        $sheet->setCellValue($colMid.$curRow, "='Rekap Gaji'!J{$rekapRow}");
         $sheet->getStyle($colMid.$curRow)->getNumberFormat()->setFormatCode($accFmt);
         $curRow++;
 
         // Kasbon
         $sheet->setCellValue($colLbl.$curRow, 'Kasbon');
         $sheet->getStyle($colLbl.$curRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
-        $sheet->setCellValue($colMid.$curRow, $data['kasbon']);
+        $sheet->setCellValue($colMid.$curRow, "='Rekap Gaji'!K{$rekapRow}");
         $sheet->getStyle($colMid.$curRow)->getNumberFormat()->setFormatCode($accFmt);
         $curRow++;
 
@@ -1090,7 +1245,7 @@ class PayrollController extends Controller
         $sheet->mergeCells("{$colLbl}{$curRow}:{$colColon}{$curRow}");
         $sheet->setCellValue($colLbl.$curRow, 'Pinjaman/Potongan');
         $sheet->getStyle($colLbl.$curRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
-        $sheet->setCellValue($colMid.$curRow, $data['pinjamanPotongan']);
+        $sheet->setCellValue($colMid.$curRow, "='Rekap Gaji'!L{$rekapRow}");
         $sheet->getStyle($colMid.$curRow)->getNumberFormat()->setFormatCode($accFmt);
         $dedEndRow = $curRow;
         $curRow++;
@@ -1127,7 +1282,7 @@ class PayrollController extends Controller
 
         $sigNameRow = $rowOffset + 26;
         $sheet->mergeCells("{$colMid}{$sigNameRow}:{$colAmt}{$sigNameRow}");
-        $sheet->setCellValue($colMid.$sigNameRow, strtoupper((string) $data['name']));
+        $sheet->setCellValue($colMid.$sigNameRow, '='.$colVal.($rowOffset + 6));
         $sheet->getStyle($colMid.$sigNameRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
         $sheet->getStyle($colMid.$sigNameRow)->getFont()->setUnderline(Font::UNDERLINE_SINGLE);
 
