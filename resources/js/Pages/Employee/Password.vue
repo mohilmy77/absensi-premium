@@ -1,6 +1,7 @@
 <script setup>
 import { Head, useForm, usePage } from '@inertiajs/vue3';
 import { ref, computed } from 'vue';
+import { getInitials } from '../../utils/initials';
 
 const page = usePage();
 const authUser = computed(() => page.props.auth?.user);
@@ -13,7 +14,7 @@ const activeEmployee = computed(() => {
             name: authUser.value.name,
             division: authUser.value.employee_profile?.division || 'Produksi',
             isActive: authUser.value.is_active,
-            initials: authUser.value.avatar || (authUser.value.name ? authUser.value.name.substring(0, 2).toUpperCase() : 'EM'),
+            initials: getInitials(authUser.value.name, authUser.value.avatar || 'EM'),
         };
     }
     return {

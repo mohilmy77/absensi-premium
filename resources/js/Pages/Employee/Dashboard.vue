@@ -1,6 +1,7 @@
 <script setup>
 import { Head, Link, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
+import LeaderboardList from '../../Components/LeaderboardList.vue';
 
 const props = defineProps({
     todaySchedule: Object,
@@ -125,38 +126,9 @@ const topEmployees = computed(() => {
                     <span class="text-xs text-slate-400 font-medium">{{ employee.period }}</span>
                 </div>
 
-                <div v-if="topEmployees.length > 0" class="space-y-3">
-                    <div v-for="emp in topEmployees" :key="emp.rank" 
-                        class="flex items-center justify-between p-3 rounded-xl border transition-all"
-                        :class="emp.rank === 1 ? 'bg-amber-50/60 border-amber-200/80 shadow-xs' : 'bg-slate-50/70 border-slate-100'">
-                        <div class="flex items-center gap-3">
-                            <div class="w-7 h-7 rounded-full flex items-center justify-center font-extrabold text-xs shrink-0"
-                                :class="{
-                                    'bg-amber-400 text-amber-950 shadow-xs': emp.rank === 1,
-                                    'bg-slate-300 text-slate-800': emp.rank === 2,
-                                    'bg-amber-700/20 text-amber-900 font-bold': emp.rank === 3,
-                                }">
-                                #{{ emp.rank }}
-                            </div>
-                            <div class="w-9 h-9 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-xs shrink-0">
-                                {{ emp.avatar || emp.name.split(' ').map(n => n[0]).join('') }}
-                            </div>
-                            <div>
-                                <p class="text-xs font-bold text-slate-900 leading-tight">{{ emp.name }}</p>
-                                <p class="text-[11px] text-slate-500 mt-0.5">
-                                    {{ emp.division }}
-                                </p>
-                            </div>
-                        </div>
-                        <div class="text-right">
-                            <p class="text-lg font-extrabold text-blue-600 leading-none">{{ emp.points }}</p>
-                            <p class="text-[10px] text-slate-400 font-medium mt-0.5">poin</p>
-                        </div>
-                    </div>
-                </div>
-                <div v-else class="py-6 text-center text-slate-400 text-xs">
-                    Belum ada perolehan poin karyawan bulan ini.
-                </div>
+                <LeaderboardList
+                    :entries="topEmployees"
+                    empty-text="Belum ada perolehan poin karyawan bulan ini." />
             </div>
 
         </div>

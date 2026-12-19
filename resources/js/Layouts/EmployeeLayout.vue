@@ -1,6 +1,7 @@
 <script setup>
 import { Link, usePage } from '@inertiajs/vue3';
 import { ref, computed, watch } from 'vue';
+import { getInitials } from '../utils/initials';
 
 const props = defineProps({
     title: {
@@ -19,7 +20,7 @@ const currentEmployeeData = computed(() => ({
     username: authUser.value?.username,
     name: authUser.value?.name || 'Karyawan',
     division: authUser.value?.employee_profile?.division || 'Produksi',
-    initials: authUser.value?.avatar || 'EM',
+    initials: getInitials(authUser.value?.name, authUser.value?.avatar || 'EM'),
     isActive: authUser.value ? authUser.value.is_active : true,
     avatarBg: 'bg-blue-100 text-blue-700',
 }));

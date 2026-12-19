@@ -1,12 +1,15 @@
 <script setup>
 import { Head, router } from '@inertiajs/vue3';
 import { ref, computed, watch } from 'vue';
+import { getInitials } from '../../utils/initials';
+import LeaderboardList from '../../Components/LeaderboardList.vue';
 
 const props = defineProps({
     month: { type: Number, default: () => new Date().getMonth() + 1 },
     year: { type: Number, default: () => new Date().getFullYear() },
     isCurrentPeriod: { type: Boolean, default: null },
     records: { type: Array, default: () => [] },
+    leaderboard: { type: Array, default: () => [] },
     summary: { type: Object, default: () => null },
 });
 
@@ -221,7 +224,7 @@ const employees = computed(() => {
             name: rec.name,
             username: rec.username,
             division: rec.division,
-            initials: rec.name.split(' ').map(n => n[0]).join(''),
+            initials: getInitials(rec.name),
             avatarBg: 'bg-blue-100 text-blue-700',
             isActive,
             daysPaid: rec.daysPresent ?? 0,
@@ -828,6 +831,30 @@ const exportCSV = () => {
                         900+ poin - Rp250.000
                     </div>
 
+                </div>
+            </div>
+
+            <!-- Leaderboard Karyawan Terbaik (Semua Karyawan Aktif) -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <svg class="w-5 h-5 text-amber-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"></path></svg>
+                        <div>
+                            <h3 class="text-sm sm:text-base font-bold text-slate-900">Leaderboard karyawan terbaik</h3>
+                            <p class="text-xs text-slate-500">Peringkat perolehan poin seluruh karyawan aktif periode {{ activeMonthName }} {{ activeYear }}.</p>
+                        </div>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 self-start sm:self-auto shrink-0">
+                        {{ leaderboard.length }} karyawan aktif
+                    </span>
+                </div>
+                <div class="p-6">
+                    <LeaderboardList
+                        :entries="leaderboard"
+                        layout="grid"
+                        :show-tier-bonus="true"
+                        :show-nik="true"
+                        empty-text="Belum ada karyawan aktif pada periode ini." />
                 </div>
             </div>
 

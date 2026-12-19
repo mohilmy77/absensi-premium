@@ -7,6 +7,7 @@ use App\Models\FactorySetting;
 use App\Models\PayrollRecord;
 use App\Models\ShiftSchedule;
 use App\Models\User;
+use App\Services\AttendanceService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -14,6 +15,10 @@ use Inertia\Response;
 
 class EmployeeDashboardController extends Controller
 {
+    public function __construct(protected AttendanceService $attendanceService)
+    {
+    }
+
     /**
      * Display employee mobile dashboard.
      */
@@ -46,27 +51,8 @@ class EmployeeDashboardController extends Controller
 
         $totalPoints = $monthAttendances->sum('points_earned');
 
-        // Leaderboard: find top 5 employee point earners for current month
-        $leaderboard = User::where('role', 'karyawan')
-            ->where('is_active', true)
-            ->with('employeeProfile')
-            ->withSum(['attendances' => function ($q) use ($month, $year) {
-                $q->whereMonth('date', $month)->whereYear('date', $year);
-            }], 'points_earned')
-            ->orderByDesc('attendances_sum_points_earned')
-            ->take(5)
-            ->get()
-            ->map(function ($u, $idx) {
-                return [
-                    'rank' => $idx + 1,
-                    'name' => $u->name,
-                    'nik' => $u->nik,
-                    'username' => $u->username,
-                    'division' => $u->employeeProfile?->division ?? 'Produksi',
-                    'points' => (int) ($u->attendances_sum_points_earned ?? 0),
-                    'avatar' => $u->avatar ?? 'EM',
-                ];
-            });
+        // Leaderboard: top 3 employee point earners for current month
+        $leaderboard = $this->attendanceService->getMonthlyLeaderboard($month, $year, 3, $user->id);
 
         $topEmployee = $leaderboard->first();
 

@@ -1,6 +1,7 @@
 <script setup>
 import { Head, router } from '@inertiajs/vue3';
 import { ref, computed, watch } from 'vue';
+import { getInitials } from '../../utils/initials';
 
 const props = defineProps({
     dates: { type: Array, default: () => [] },
@@ -377,7 +378,7 @@ const exportScheduleExcel = () => {
                                 <td class="px-6 py-4">
                                     <div class="flex items-center gap-3">
                                         <div class="w-9 h-9 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-[11px] shrink-0">
-                                            {{ emp.name.split(' ').map(n => n[0]).join('') }}
+                                            {{ getInitials(emp.name) }}
                                         </div>
                                         <div>
                                             <p class="font-bold text-slate-900 text-sm">{{ emp.name }}</p>

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
@@ -342,10 +343,83 @@ class AttendanceService
     }
 
     /**
-     * Count unexcused absent days (Alpa only).
+     * Determine whether an attendance record counts as an absent day (Alpa or Izin without attachment).
+     */
+    public function isAbsentDay(object $attendance): bool
+    {
+        $status = (string) ($attendance->status ?? '');
+        if ($status === 'Alpa') {
+            return true;
+        }
+
+        if ($status === 'Izin' || str_contains($status, 'Izin')) {
+            return empty($attendance->photo_in);
+        }
+
+        return false;
+    }
+
+    /**
+     * Count absent days (Alpa and Izin without attachment).
      */
     public function countAbsentDays(Collection $attendances): int
     {
-        return $attendances->filter(fn ($a) => ($a->status ?? '') === 'Alpa')->count();
+        return $attendances->filter(fn ($a) => $this->isAbsentDay($a))->count();
+    }
+
+    /**
+     * Calculate monthly point tier bonus amount in IDR.
+     */
+    public function calculatePointTierBonus(int $points): float
+    {
+        if ($points >= 900) {
+            return 250000.00;
+        }
+        if ($points >= 750) {
+            return 150000.00;
+        }
+        if ($points >= 500) {
+            return 100000.00;
+        }
+
+        return 0.00;
+    }
+
+    /**
+     * Get monthly employee points leaderboard (active employees sorted by points desc, then name asc).
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function getMonthlyLeaderboard(int $month, int $year, ?int $limit = null, ?int $currentUserId = null): Collection
+    {
+        $query = User::where('role', 'karyawan')
+            ->where('is_active', true)
+            ->with('employeeProfile')
+            ->withSum(['attendances' => function ($q) use ($month, $year) {
+                $q->whereMonth('date', $month)->whereYear('date', $year);
+            }], 'points_earned')
+            ->orderByDesc('attendances_sum_points_earned')
+            ->orderBy('name', 'asc');
+
+        if ($limit !== null) {
+            $query->take($limit);
+        }
+
+        return $query->get()->values()->map(function ($u, $idx) use ($currentUserId) {
+            $points = (int) ($u->attendances_sum_points_earned ?? 0);
+
+            return [
+                'id' => $u->id,
+                'rank' => $idx + 1,
+                'name' => $u->name,
+                'nik' => $u->nik,
+                'username' => $u->username,
+                'division' => $u->employeeProfile?->division ?? 'Produksi',
+                'points' => $points,
+                'tierBonus' => $this->calculatePointTierBonus($points),
+                'avatar' => $u->avatar ?? 'EM',
+                'isCurrentUser' => $currentUserId !== null && (int) $u->id === $currentUserId,
+            ];
+        });
     }
 }

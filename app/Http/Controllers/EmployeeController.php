@@ -82,7 +82,7 @@ class EmployeeController extends Controller
             'phone' => $request->input('phone'),
             'role' => 'karyawan',
             'is_active' => true,
-            'avatar' => strtoupper(substr($request->input('name'), 0, 2)),
+            'avatar' => $this->formatAvatarInitials((string) $request->input('name')),
             'password' => Hash::make($defaultPassword),
         ]);
 
@@ -135,7 +135,7 @@ class EmployeeController extends Controller
             'username' => $username,
             'name' => $request->input('name'),
             'phone' => $request->input('phone'),
-            'avatar' => strtoupper(substr($request->input('name'), 0, 2)),
+            'avatar' => $this->formatAvatarInitials((string) $request->input('name')),
         ]);
 
         $user->employeeProfile()->updateOrCreate(
@@ -255,5 +255,21 @@ class EmployeeController extends Controller
         $val = (string) ($status ?? '');
 
         return (str_contains($val, 'Tetap') || str_contains($val, 'Lama')) ? 'Tetap' : 'Baru';
+    }
+
+    /**
+     * Build up to 2 uppercase initials from an employee name.
+     */
+    protected function formatAvatarInitials(string $name): string
+    {
+        $words = preg_split('/\s+/', trim($name), -1, PREG_SPLIT_NO_EMPTY);
+        if (! $words) {
+            return 'EM';
+        }
+        if (count($words) >= 2) {
+            return strtoupper(mb_substr($words[0], 0, 1).mb_substr($words[1], 0, 1));
+        }
+
+        return strtoupper(mb_substr($words[0], 0, 2));
     }
 }

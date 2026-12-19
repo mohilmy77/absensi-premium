@@ -1,6 +1,7 @@
 <script setup>
 import { Head, router } from '@inertiajs/vue3';
 import { ref, computed, watch } from 'vue';
+import { getInitials } from '../../utils/initials';
 
 const props = defineProps({
     employees: Array,
@@ -19,7 +20,7 @@ const currentEmployeesList = computed(() => {
         wage: e.dailyWage,
         joinedDate: e.joinedDate,
         isActive: e.isActive,
-        avatar: e.avatar || 'EM',
+        avatar: getInitials(e.name, e.avatar || 'EM'),
     }));
 });
 
@@ -332,7 +333,7 @@ const resetPassword = (emp) => {
                                 <td class="px-6 py-4">
                                     <div class="flex items-center gap-3">
                                         <div class="w-9 h-9 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-[11px] shrink-0">
-                                            {{ emp.name.split(' ').map(n => n[0]).join('') }}
+                                            {{ emp.avatar }}
                                         </div>
                                         <div>
                                             <p class="font-bold text-slate-900 text-[13px]">{{ emp.name }}</p>

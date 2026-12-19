@@ -229,8 +229,8 @@ class PayrollExportTest extends TestCase
         $ramdan = collect($records)->firstWhere('id', 16);
 
         $this->assertNotNull($ramdan);
-        $this->assertEquals(1, $ramdan['daysAbsent']); // Only Alpa counts as daysAbsent
-        $this->assertEquals((float) $ramdan['dailyWage'], (float) $ramdan['absentPotongan']); // Past period: 1 * dailyWage
+        $this->assertEquals(2, $ramdan['daysAbsent']); // Alpa (1) + Izin without attachment (1)
+        $this->assertEquals((float) (2 * $ramdan['dailyWage']), (float) $ramdan['absentPotongan']); // Past period: 2 * dailyWage
         $this->assertEquals(150000.0, (float) $ramdan['pinjamanPotongan']); // Alpa (100k) + Izin no attachment (50k)
         $this->assertNotEmpty($ramdan['autoDeductions']);
         $this->assertContains('Potongan Alpa', array_column($ramdan['autoDeductions'], 'title'));
@@ -446,7 +446,7 @@ class PayrollExportTest extends TestCase
         $empRec = collect($payrollResp->viewData('page')['props']['records'])->firstWhere('id', $emp->id);
         $this->assertNotNull($empRec);
         $this->assertEquals(1, $empRec['daysPresent']); // Only d2 (with attachment) counts as paid
-        $this->assertEquals(0, $empRec['daysAbsent']); // Izin without attachment no longer counts as Alpa/Absen
+        $this->assertEquals(1, $empRec['daysAbsent']); // Izin without attachment counts as Absen
         $this->assertEquals(60000.0, (float) $empRec['basePay']);
         $this->assertEquals(0.0, (float) $empRec['absentPotongan']); // Current period Slip Gaji Sementara does not apply Alpa daily wage deduction
         $this->assertEquals(45000.0, (float) $empRec['pinjamanPotongan']); // Izin without attachment penalty goes to Pinjaman/Potongan
@@ -753,5 +753,41 @@ class PayrollExportTest extends TestCase
         foreach ($empProps['records']['data'] as $row) {
             $this->assertStringContainsString('Terlambat', $row['status']);
         }
+    }
+
+    public function test_dashboards_show_top3_while_payroll_pages_show_full_leaderboard_with_current_user_flag(): void
+    {
+        $admin = User::where('role', 'admin')->firstOrFail();
+        $activeEmployeesCount = User::where('role', 'karyawan')->where('is_active', true)->count();
+        $targetEmp = User::where('role', 'karyawan')->where('is_active', true)->firstOrFail();
+
+        $now = \Carbon\Carbon::now('Asia/Makassar');
+
+        // Dashboards return max 3
+        $adminDash = $this->actingAs($admin)->get(route('admin.dashboard'));
+        $adminDash->assertOk();
+        $this->assertLessThanOrEqual(3, count($adminDash->viewData('page')['props']['leaderboard']));
+
+        $empDash = $this->actingAs($targetEmp)->get(route('employee.dashboard'));
+        $empDash->assertOk();
+        $this->assertLessThanOrEqual(3, count($empDash->viewData('page')['props']['leaderboard']));
+
+        // Employee Poin Saya returns full active leaderboard & marks logged-in employee
+        $empPayroll = $this->actingAs($targetEmp)->get(route('employee.payroll'));
+        $empPayroll->assertOk();
+        $empLb = $empPayroll->viewData('page')['props']['leaderboard'];
+        $this->assertCount($activeEmployeesCount, $empLb);
+        $marked = collect($empLb)->filter(fn ($r) => ! empty($r['isCurrentUser']));
+        $this->assertCount(1, $marked);
+        $this->assertEquals($targetEmp->id, $marked->first()['id']);
+
+        // Admin Daftar Gaji returns full active leaderboard for selected period
+        $adminPayroll = $this->actingAs($admin)->get(route('admin.payroll', [
+            'month' => $now->month,
+            'year' => $now->year,
+        ]));
+        $adminPayroll->assertOk();
+        $adminLb = $adminPayroll->viewData('page')['props']['leaderboard'];
+        $this->assertCount($activeEmployeesCount, $adminLb);
     }
 }

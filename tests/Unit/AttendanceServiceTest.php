@@ -258,4 +258,33 @@ class AttendanceServiceTest extends TestCase
         $this->assertSame(1, $this->service->countPaidDays(collect([$rotasi])));
         $this->assertSame(0, $this->service->countAbsentDays(collect([$rotasi])));
     }
+
+    public function test_count_absent_days_includes_alpa_and_izin_without_attachment(): void
+    {
+        $alpa = (object) ['status' => 'Alpa', 'time_in' => null, 'photo_in' => null];
+        $izinNoPhoto = (object) ['status' => 'Izin', 'time_in' => null, 'photo_in' => null];
+        $izinWithPhoto = (object) ['status' => 'Izin', 'time_in' => null, 'photo_in' => 'attachments/izin.jpg'];
+        $sakitNoPhoto = (object) ['status' => 'Sakit', 'time_in' => null, 'photo_in' => null];
+        $rotasi = (object) ['status' => 'Rotasi Shift', 'time_in' => null, 'photo_in' => null];
+
+        $collection = collect([$alpa, $izinNoPhoto, $izinWithPhoto, $sakitNoPhoto, $rotasi]);
+
+        $this->assertTrue($this->service->isAbsentDay($alpa));
+        $this->assertTrue($this->service->isAbsentDay($izinNoPhoto));
+        $this->assertFalse($this->service->isAbsentDay($izinWithPhoto));
+        $this->assertFalse($this->service->isAbsentDay($sakitNoPhoto));
+        $this->assertFalse($this->service->isAbsentDay($rotasi));
+        $this->assertSame(2, $this->service->countAbsentDays($collection));
+    }
+
+    public function test_calculate_point_tier_bonus(): void
+    {
+        $this->assertEquals(0.0, $this->service->calculatePointTierBonus(0));
+        $this->assertEquals(0.0, $this->service->calculatePointTierBonus(499));
+        $this->assertEquals(100000.0, $this->service->calculatePointTierBonus(500));
+        $this->assertEquals(100000.0, $this->service->calculatePointTierBonus(749));
+        $this->assertEquals(150000.0, $this->service->calculatePointTierBonus(750));
+        $this->assertEquals(150000.0, $this->service->calculatePointTierBonus(899));
+        $this->assertEquals(250000.0, $this->service->calculatePointTierBonus(900));
+    }
 }

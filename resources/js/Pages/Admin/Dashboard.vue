@@ -2,6 +2,7 @@
 import { Head, Link } from '@inertiajs/vue3';
 import { ref, computed } from 'vue';
 import { isIzinOrSakit, getProofLabel, getProofButtonClass, isPdfUrl } from '../../utils/attendanceProof';
+import { getInitials } from '../../utils/initials';
 
 const props = defineProps({
     factory: { type: Object, default: () => ({}) },
@@ -294,7 +295,7 @@ const filteredAttendances = computed(() => {
                                 <td class="px-6 py-3">
                                     <div class="flex items-center gap-3">
                                         <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-[10px] shrink-0">
-                                            {{ att.name.split(' ').map(n => n[0]).join('') }}
+                                            {{ getInitials(att.name) }}
                                         </div>
                                         <div>
                                             <p class="font-bold text-slate-900 text-[13px]">{{ att.name }}</p>
@@ -389,7 +390,7 @@ const filteredAttendances = computed(() => {
                                     #{{ emp.rank }}
                                 </div>
                                 <div class="w-9 h-9 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-xs shrink-0">
-                                    {{ emp.avatar || emp.name.split(' ').map(n => n[0]).join('') }}
+                                    {{ getInitials(emp.name, emp.avatar || 'EM') }}
                                 </div>
                                 <div>
                                     <p class="text-xs font-bold text-slate-900 leading-tight">{{ emp.name }}</p>

@@ -109,6 +109,7 @@ class PayrollController extends Controller
                 'totalPoints' => $payroll->total_points,
                 'status' => $payroll->status,
             ],
+            'leaderboard' => $this->attendanceService->getMonthlyLeaderboard($month, $year, null, $user->id)->values()->all(),
         ]);
     }
 
@@ -291,6 +292,7 @@ class PayrollController extends Controller
             'year' => $year,
             'isCurrentPeriod' => $isCurrentPeriod,
             'records' => $rows->values()->all(),
+            'leaderboard' => $this->attendanceService->getMonthlyLeaderboard($month, $year)->values()->all(),
             'summary' => [
                 'totalBasePay' => $totalGajiKotor,
                 'totalBonus' => $totalBonusReward,

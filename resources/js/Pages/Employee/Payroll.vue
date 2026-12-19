@@ -1,9 +1,11 @@
 <script setup>
 import { Head, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
+import LeaderboardList from '../../Components/LeaderboardList.vue';
 
 const props = defineProps({
     payroll: { type: Object, default: () => null },
+    leaderboard: { type: Array, default: () => [] },
 });
 
 const page = usePage();
@@ -65,6 +67,21 @@ const pointsData = computed(() => {
         ],
     };
 });
+
+const monthNames = [
+    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+];
+
+const periodLabel = computed(() => {
+    const m = Number(props.payroll?.month) || (new Date().getMonth() + 1);
+    const y = Number(props.payroll?.year) || new Date().getFullYear();
+    return `${monthNames[m - 1] || ''} ${y}`.trim();
+});
+
+const myLeaderboardEntry = computed(() => {
+    return (props.leaderboard || []).find(entry => entry.isCurrentUser) || null;
+});
 </script>
 
 <template>
@@ -95,8 +112,8 @@ const pointsData = computed(() => {
                 </div>
             </div>
 
-            <!-- 2 Columns Grid (Reference Photo 4) -->
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-5xl">
+            <!-- 2 Columns Grid -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-6xl">
                 
                 <!-- Left Card: Poin kehadiran -->
                 <div class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 shadow-xs flex flex-col justify-between">
@@ -136,6 +153,31 @@ const pointsData = computed(() => {
                             </div>
                         </div>
                     </div>
+                </div>
+
+                <!-- Right Card: Leaderboard Seluruh Karyawan -->
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 shadow-xs flex flex-col">
+                    <div class="flex items-center justify-between gap-3 mb-4">
+                        <div class="flex items-center gap-2 text-base font-bold text-slate-900">
+                            <svg class="w-5 h-5 text-amber-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z"></path></svg>
+                            <span>Leaderboard karyawan terbaik</span>
+                        </div>
+                        <span class="text-xs text-slate-400 font-medium shrink-0">{{ periodLabel }}</span>
+                    </div>
+
+                    <!-- Highlighted Current User Rank Summary -->
+                    <div v-if="myLeaderboardEntry"
+                        class="mb-3.5 px-3.5 py-2.5 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-between gap-2 text-xs">
+                        <span class="text-blue-900 font-medium">
+                            Peringkat Anda: <strong class="font-extrabold text-blue-700">#{{ myLeaderboardEntry.rank }}</strong> dari {{ leaderboard.length }} karyawan
+                        </span>
+                        <span class="font-extrabold text-blue-700 shrink-0">{{ myLeaderboardEntry.points }} poin</span>
+                    </div>
+
+                    <LeaderboardList
+                        :entries="leaderboard"
+                        max-height-class="max-h-[380px] overflow-y-auto pr-1"
+                        empty-text="Belum ada perolehan poin karyawan bulan ini." />
                 </div>
             </div>
 
